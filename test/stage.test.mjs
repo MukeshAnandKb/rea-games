@@ -183,3 +183,27 @@ test("a swap that cannot be finalised puts the old cases back", async () => {
     assert.equal(t.read("b.json"), "old b");
   } finally { done(t); }
 });
+
+test("a full recording leaves a dot-prefixed json alone, as the loader does", async () => {
+  const t = tempCases({ "a.json": "old a", ".hidden.json": "keep me", ".hidden.json.gz": "keep me too" });
+  try {
+    await stageCases(t.cd, async (write) => { write("a.json", "new a"); });
+    assert.deepEqual(t.list(), [".hidden.json", ".hidden.json.gz", "a.json"]);
+    assert.equal(t.read(".hidden.json"), "keep me");
+  } finally { done(t); }
+});
+
+test("a stage whose .pid is empty is treated as unknown: kept while young, swept once old", async () => {
+  const t = tempCases({ "a.json": "old a" });
+  try {
+    const stage = path.join(t.cd, ".record-new");
+    fs.mkdirSync(stage);
+    fs.writeFileSync(path.join(stage, ".pid"), "");
+    sweepStages(t.cd);
+    assert.ok(fs.existsSync(stage), "a recording that has only just created its .pid must not lose its stage");
+    const old = new Date(Date.now() - 120000);
+    fs.utimesSync(stage, old, old);
+    sweepStages(t.cd);
+    assert.ok(!fs.existsSync(stage));
+  } finally { done(t); }
+});

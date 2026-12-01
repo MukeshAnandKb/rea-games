@@ -116,7 +116,7 @@ export function blank(src) {
       if (word) {
         const keyword = last !== "." && last !== "#" && REGEX_AFTER_KEYWORD.has(word[0]);
         i = WORD.lastIndex;
-        token(word[0].at(-1), keyword, word[0]);
+        token(word[0].at(-1), keyword, last === "." ? "" : word[0]);
         continue;
       }
       if (c === "{") depth++;
@@ -125,7 +125,7 @@ export function blank(src) {
         depth--;
       }
       const control = c === ")" ? parens.pop() === true : false;
-      if (c === "(") parens.push(CONTROL_PAREN.has(lastWord) && last !== ".");
+      if (c === "(") parens.push(CONTROL_PAREN.has(lastWord));
       token(c);
       closesControl = control;
       i++;
@@ -172,7 +172,11 @@ export function exportedNames(text) {
       if (/^(["'])0*\1$/.test(blanked)) {
         const from = start + raw.lastIndexOf(blanked);
         const value = text.slice(from + 1, from + blanked.length - 1);
-        if (value.includes("\\")) throw new Error(`unsupported export name ${text.slice(from, from + blanked.length)} (escape in a quoted name)`);
+        if (value.includes("\\")) {
+          const err = new Error(`unsupported export name ${text.slice(from, from + blanked.length)} (escape in a quoted name)`);
+          err.offset = from;
+          throw err;
+        }
         exported = JSON.stringify(value);
       }
       found.push([m.index, exported === local ? local : `${exported}: ${local}`]);

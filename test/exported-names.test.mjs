@@ -140,9 +140,15 @@ test("a regex literal after the parenthesis of if, while, for or with is not a d
   assert.deepEqual(exportedNames("for (;;) /`/.test(y);\nexport const A = 1;\n"), ["A"]);
   assert.deepEqual(exportedNames("if (a) b; else /`/.test(y);\nexport const A = 1;\n"), ["A"]);
   assert.deepEqual(exportedNames("const q = f(a) / 2 / 3;\nexport const A = `x`;\n"), ["A"], "division after a call stays a division");
+  assert.deepEqual(exportedNames("const k = a.with(0, 1) / 'a/`';\nexport const B = 2;\n"), ["B"], "a method named with, if, while or for is a call");
 });
 
 test("a quoted export name is kept, as the exported name of a local", () => {
   assert.deepEqual(exportedNames('const A = 1;\nexport { A as "B" };\n'), ['"B": A']);
   assert.deepEqual(exportedNames("const A = 1, C = 2;\nexport { A as 'B c', C /* note */ };\n"), ['"B c": A', "C"]);
+});
+
+test("an escape in a quoted export name is refused with the offset of the name", () => {
+  const src = 'const A = 1;\nexport { A as "B\\u0041" };\n';
+  assert.throws(() => exportedNames(src), (e) => typeof e.offset === "number" && src.slice(e.offset).startsWith('"B'));
 });
