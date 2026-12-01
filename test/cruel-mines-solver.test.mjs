@@ -5,6 +5,7 @@
 // The recordings only reach the boards the bots played; this reaches odd ones too.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { mulberry32 } from "../lib/rng.mjs";
 import { analyze, fits, neighbors } from "../games/cruel-mines/ports/web/solver.mjs";
 
@@ -92,7 +93,7 @@ test("cruel-mines solver: a picked layout always answers its question, and a wro
 
 test("solver-choice.mjs refuses a --samples that is not a whole number, before it measures anything", async () => {
   const { spawnSync } = await import("node:child_process");
-  const script = new URL("../games/cruel-mines/solver-choice.mjs", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("../games/cruel-mines/solver-choice.mjs", import.meta.url));
   for (const args of [["--samples"], ["--samples", "abc"], ["--samples", "-1"], ["--samples", "2.5"]]) {
     const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", timeout: 15000 });
     assert.equal(r.error, undefined, `${args.join(" ")}: it must stop at once`);

@@ -85,8 +85,6 @@ try {
     console.log("wrote", out);
   }
 } finally {
-  await browser?.close();
-  await sOrig?.close();
-  await sPort?.close();
+  await Promise.allSettled([browser?.close(), sOrig?.close(), sPort?.close()]);
   fs.rmSync(tmp, { recursive: true, force: true });
 }

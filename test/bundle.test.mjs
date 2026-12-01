@@ -70,6 +70,12 @@ test("a local export list is removed from the body and its names are handed back
   assert.doesNotMatch(out, /^[ \t]*export\b/m);
 });
 
+test("a quoted export name is handed back under that name", () => {
+  const out = bundleModule('const B = 2;\nexport { B as "D" };\nexport const A = 1;\n')();
+  assert.match(out, /^return \{ "D": B, A \};$/m);
+  assert.doesNotMatch(out, /B as/);
+});
+
 test("an export the bundler cannot hand back stops the bundle with the module and the line", () => {
   for (const line of ['export { A } from "./y.mjs";', "export * from \"./y.mjs\";", "export default 1;", "  export const E = 4;", "export const { EASY, HARD } = { EASY: 1, HARD: 2 };", "export const [FIRST] = [1];"]) {
     assert.throws(bundleModule(`const A = 1, D = 2;\n${line}\n`), (e) => e.message.includes("x.mjs") && e.message.includes(line.trim()), line);

@@ -112,7 +112,7 @@ test("a recording killed in the middle of the swap is undone by the next one", a
   try {
     const r = child(t.cd, `
       const real = fs.renameSync; let n = 0;
-      fs.renameSync = (a, b) => { real(a, b); if (++n === 4) process.kill(process.pid, "SIGKILL"); };
+      fs.renameSync = (a, b) => { real(a, b); if (++n === 5) process.kill(process.pid, "SIGKILL"); };
       await stageCases(cd, async (write) => { write("a.json", "new a"); write("b.json", "new b"); });`);
     assert.equal(r.signal, "SIGKILL");
     const mixed = t.list().filter((f) => !f.startsWith("."));
@@ -149,5 +149,37 @@ test("a stage of a recording that is still running is not swept", async () => {
     fs.writeFileSync(path.join(t.cd, ".record-dead", ".pid"), String(dead));
     await stageCases(t.cd, async (write) => { write("a.json", "new a"); });
     assert.deepEqual(t.list(), [".record-live", "a.json"]);
+  } finally { done(t); }
+});
+
+test("a recovery marker that could not be written does not block the next recording", async () => {
+  const t = tempCases({ "a.json.gz": "old a" });
+  try {
+    const r = child(t.cd, `
+      const real = fs.writeFileSync;
+      fs.writeFileSync = (p, d, ...o) => {
+        if (/\\.commit/.test(String(p))) { real(p, String(d).slice(0, 5)); throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" }); }
+        return real(p, d, ...o);
+      };
+      await stageCases(cd, async (write) => { write("a.json", "new a"); });`);
+    assert.notEqual(r.status, 0);
+    assert.deepEqual(t.list().filter((f) => !f.startsWith(".")), ["a.json.gz"]);
+    await stageCases(t.cd, async (write) => { write("a.json", "n a"); });
+    assert.deepEqual(t.list(), ["a.json"]);
+    assert.equal(t.read("a.json"), "n a");
+  } finally { done(t); }
+});
+
+test("a swap that cannot be finalised puts the old cases back", async () => {
+  const t = tempCases({ "a.json.gz": "old a", "b.json": "old b" });
+  try {
+    const r = child(t.cd, `
+      const real = fs.renameSync;
+      fs.renameSync = (a, b) => { if (String(b).endsWith(".done")) throw Object.assign(new Error("EIO"), { code: "EIO" }); return real(a, b); };
+      await stageCases(cd, async (write) => { write("a.json", "new a"); write("b.json", "new b"); });`);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /EIO/);
+    assert.deepEqual(t.list().filter((f) => !f.startsWith(".")), ["a.json.gz", "b.json"]);
+    assert.equal(t.read("b.json"), "old b");
   } finally { done(t); }
 });

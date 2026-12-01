@@ -72,8 +72,6 @@ try {
   execFileSync("python3", [path.join(root, "scripts/compose.py"), tmp, out, "Original Canvas Bird (MIT)", "Rebuild, checked by rea-games", "frame"], { stdio: "inherit", env: { ...process.env, FPS: process.env.FPS ?? "12", WIDTH: process.env.WIDTH ?? "760" } });
   console.log("wrote", out);
 } finally {
-  await browser?.close();
-  await sPort?.close();
-  await orig?.close();
+  await Promise.allSettled([browser?.close(), sPort?.close(), orig?.close()]);
   fs.rmSync(tmp, { recursive: true, force: true });
 }

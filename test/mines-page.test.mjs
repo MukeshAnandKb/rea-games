@@ -93,4 +93,16 @@ for (const [name, read] of Object.entries(pages)) {
     for (let i = 0; i < 5; i++) page.interval();
     assert.equal(page.el("hud-time").textContent, "6s", "ticks with no time passed add nothing");
   });
+
+  test(`${name}: time before the first click is not charged to the timer`, () => {
+    const page = openPage(read());
+    page.easy();
+    page.wait(5000);
+    page.click(15, 10);
+    page.interval();
+    assert.equal(page.el("hud-time").textContent, "0s");
+    page.wait(100);
+    page.interval();
+    assert.equal(page.el("hud-time").textContent, "0s");
+  });
 }

@@ -28,10 +28,14 @@ test("render-brand finds Playwright through PLAYWRIGHT_PATH and names the ports 
     }
     fs.mkdirSync(path.join(dir, "pw"));
     fs.writeFileSync(path.join(dir, "pw", "index.js"), fakePlaywright);
+    for (const f of ["scripts/render-brand.mjs", "lib/playwright.mjs"]) {
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      fs.copyFileSync(path.join(root, f), path.join(dir, f));
+    }
     const log = path.join(dir, "log.txt");
     const env = { ...process.env, PLAYWRIGHT_PATH: path.join(dir, "pw"), FAKE_PW_LOG: log };
     delete env.NODE_PATH;
-    const r = spawnSync(process.execPath, [path.join(root, "scripts/render-brand.mjs"), path.join(dir, "preview.png")], { cwd: dir, env, encoding: "utf8" });
+    const r = spawnSync(process.execPath, [path.join(dir, "scripts/render-brand.mjs"), path.join(dir, "preview.png")], { cwd: dir, env, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     const pages = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     const social = pages.find((p) => p.includes("Reverse-engineer any game"));

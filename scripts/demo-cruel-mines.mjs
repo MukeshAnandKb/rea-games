@@ -66,8 +66,6 @@ try {
   execFileSync(python, [path.join(root, "scripts/compose.py"), tmp, out, "Original (MIT)", "Rebuild, checked by rea-games", "step"], { stdio: "inherit", env: { ...process.env, FPS: process.env.FPS ?? "6", WIDTH: process.env.WIDTH ?? "860" } });
   console.log("wrote", out);
 } finally {
-  await browser?.close();
-  await sPort?.close();
-  await orig?.close();
+  await Promise.allSettled([browser?.close(), sPort?.close(), orig?.close()]);
   fs.rmSync(tmp, { recursive: true, force: true });
 }

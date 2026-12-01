@@ -23,7 +23,9 @@ const CONTINUES_NEXT = /^(?:(?!\+\+|--)[-+*/%=<>&|^?:.,]|!=|in(?:stanceof)?(?![\
 const CONTINUES_NAME = /^(?:=(?![=>])|,)/;
 const SKIP = /^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
 const WORD = /(?:[\p{ID_Continue}$\u200C\u200D]|\\u(?:[\da-fA-F]{4}|\{[\da-fA-F]+\}))+/uy;
-const REGEX_AFTER_KEYWORD = new Set(["typeof", "void", "delete", "in", "instanceof", "return", "throw", "case", "yield", "await"]);
+const REGEX_AFTER_KEYWORD = new Set(["typeof", "void", "delete", "in", "instanceof", "return", "throw", "case", "yield", "await", "else", "do"]);
+const CONTROL_PAREN = new Set(["if", "while", "for", "with"]);
+const LINE_END = /[\n\r\u2028\u2029]/g;
 
 const REGEX_AFTER = /[=(:,?+\-*%&|!~^<>\[{;]/;
 
@@ -48,17 +50,23 @@ export function blank(src) {
     let last = "";
     let beforeLast = "";
     let afterKeyword = false;
-    const token = (ch, keyword = false) => {
+    let lastWord = "";
+    let closesControl = false;
+    const parens = [];
+    const token = (ch, keyword = false, word = "") => {
       beforeLast = last;
       last = ch;
       afterKeyword = keyword;
+      lastWord = word;
+      closesControl = false;
     };
     while (i < src.length) {
       const c = src[i];
       if (/\s/.test(c)) { i++; continue; }
       if (c === "/" && src[i + 1] === "/") {
-        const end = src.indexOf("\n", i);
-        const to = end < 0 ? src.length : end;
+        LINE_END.lastIndex = i;
+        const end = LINE_END.exec(src);
+        const to = end ? end.index : src.length;
         fill(i, to, " ");
         i = to;
         continue;
@@ -85,7 +93,7 @@ export function blank(src) {
         token(c);
         continue;
       }
-      if (c === "/" && (last === "" || REGEX_AFTER.test(last) || afterKeyword) && !(beforeLast === last && /[+-]/.test(last))) {
+      if (c === "/" && (last === "" || REGEX_AFTER.test(last) || afterKeyword || closesControl) && !(beforeLast === last && /[+-]/.test(last))) {
         let j = i + 1;
         let inClass = false;
         while (j < src.length && src[j] !== "\n") {
@@ -108,7 +116,7 @@ export function blank(src) {
       if (word) {
         const keyword = last !== "." && last !== "#" && REGEX_AFTER_KEYWORD.has(word[0]);
         i = WORD.lastIndex;
-        token(word[0].at(-1), keyword);
+        token(word[0].at(-1), keyword, word[0]);
         continue;
       }
       if (c === "{") depth++;
@@ -116,7 +124,10 @@ export function blank(src) {
         if (inHole && depth === 0) return i + 1;
         depth--;
       }
+      const control = c === ")" ? parens.pop() === true : false;
+      if (c === "(") parens.push(CONTROL_PAREN.has(lastWord) && last !== ".");
       token(c);
+      closesControl = control;
       i++;
     }
     return src.length;
@@ -150,8 +161,20 @@ export function exportedNames(text) {
     for (const [at, name] of bindings(src, m.index + m[0].length)) found.push([at, name]);
   }
   for (const m of src.matchAll(EXPORT_LIST)) {
-    for (const item of m[1].split(",").map((x) => x.trim()).filter(Boolean)) {
-      const [local, , exported = local] = item.split(/\s+(as)\s+/);
+    let at = m.index + m[0].indexOf("{") + 1;
+    for (const raw of m[1].split(",")) {
+      const start = at;
+      at += raw.length + 1;
+      const item = raw.trim();
+      if (!item) continue;
+      const [local, , blanked = local] = item.split(/\s+(as)\s+/);
+      let exported = blanked;
+      if (/^(["'])0*\1$/.test(blanked)) {
+        const from = start + raw.lastIndexOf(blanked);
+        const value = text.slice(from + 1, from + blanked.length - 1);
+        if (value.includes("\\")) throw new Error(`unsupported export name ${text.slice(from, from + blanked.length)} (escape in a quoted name)`);
+        exported = JSON.stringify(value);
+      }
       found.push([m.index, exported === local ? local : `${exported}: ${local}`]);
     }
   }

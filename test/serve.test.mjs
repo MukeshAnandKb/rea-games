@@ -97,5 +97,6 @@ test("every demo script reads a case that is not packed yet, and removes its tem
     const src = fs.readFileSync(path.join(root, "scripts", f), "utf8");
     if (src.includes("/cases")) assert.match(src, /existsSync\(\w+( \+ "\.gz")?\) \?/, `${f} must read an unpacked .json as well as a .json.gz`);
     assert.match(src, /finally \{[\s\S]*fs\.rmSync\(tmp, \{ recursive: true, force: true \}\)/, `${f} must remove its temp folder`);
+    assert.match(src, /finally \{\s*await Promise\.allSettled\(\[/, `${f} must close everything even when closing the browser fails`);
   }
 });

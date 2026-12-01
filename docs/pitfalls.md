@@ -218,3 +218,9 @@ skipping a publish.
 **A demo script served the whole disk to the network.** Four demos joined the request path to the folder with no
 containment check and bound 0.0.0.0. Use `serveDir` from `lib/serve.mjs` (127.0.0.1, refuses paths outside the folder),
 find Playwright with `loadPlaywright()`, and close the browser and any server in a `finally`, in drivers too.
+
+**A recovery marker written in place can block recovery, and a half-finished swap can look complete.** `lib/stage.mjs` wrote
+`.commit` directly, so a full disk left truncated JSON that every later recording choked on, and a kill between two renames
+left fewer cases in `cases/` with the old ones hidden in the stage, which `verify` counted as a complete set. Write the
+marker under a temporary name and rename it, keep the last rename inside the rollback, and make `caseFiles` and `packCases`
+refuse a folder that holds a `.record-*/.commit`.

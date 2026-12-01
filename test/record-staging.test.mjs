@@ -30,7 +30,7 @@ function oldRecording(g, names) {
 }
 
 function chromiumHere() {
-  try { loadPlaywright(); return true; } catch { return false; }
+  try { return fs.existsSync(loadPlaywright().chromium.executablePath()); } catch { return false; }
 }
 
 test("every recorder writes through lib/stage.mjs and never straight into cases/", () => {

@@ -224,3 +224,18 @@ test("a pack leaves no temporary file behind", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a folder with a swap in progress is refused by caseFiles and packCases, and a finished or still-staging one is not", () => {
+  const root = tempRoot();
+  try {
+    const dir = makeGame(root, "g", { "a.json": caseText(3) });
+    const stage = path.join(dir, "cases", ".record-x");
+    fs.mkdirSync(stage);
+    assert.deepEqual(caseFiles(dir), ["a.json"], "a recording that is still staging is not a swap");
+    fs.writeFileSync(path.join(stage, ".commit"), "{}");
+    assert.throws(() => caseFiles(dir), /interrupted record.*rea-games record g/s);
+    assert.throws(() => packCases(root, "g"), /interrupted record.*rea-games record g/s);
+    fs.renameSync(path.join(stage, ".commit"), path.join(stage, ".done"));
+    assert.deepEqual(caseFiles(dir), ["a.json"], "a finished swap only waits to be cleaned up");
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

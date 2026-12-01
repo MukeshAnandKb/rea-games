@@ -125,3 +125,24 @@ test("an export inside a comment or a template is neither a name nor stripped", 
   const out = stripExports(src);
   assert.equal(out, "/*\nexport const OLD = 1;\n*/\nconst doc = `\nexport const FAKE = 1;\n`;\nconst REAL = 2;\n");
 });
+
+test("a line comment ends at any ECMAScript line terminator, not only LF", () => {
+  for (const nl of ["\r", "\u2028", "\u2029"]) {
+    const src = `// note${nl}export const A = 1;\n`;
+    assert.deepEqual(exportedNames(src), ["A"], JSON.stringify(nl));
+    assert.equal(stripExports(src), `// note${nl}const A = 1;\n`, JSON.stringify(nl));
+  }
+});
+
+test("a regex literal after the parenthesis of if, while, for or with is not a division", () => {
+  assert.deepEqual(exportedNames("if (true) /`/.test('x');\nexport const A = 1;\n"), ["A"]);
+  assert.deepEqual(exportedNames("while (x) /`/.test(y);\nexport const A = 1;\n"), ["A"]);
+  assert.deepEqual(exportedNames("for (;;) /`/.test(y);\nexport const A = 1;\n"), ["A"]);
+  assert.deepEqual(exportedNames("if (a) b; else /`/.test(y);\nexport const A = 1;\n"), ["A"]);
+  assert.deepEqual(exportedNames("const q = f(a) / 2 / 3;\nexport const A = `x`;\n"), ["A"], "division after a call stays a division");
+});
+
+test("a quoted export name is kept, as the exported name of a local", () => {
+  assert.deepEqual(exportedNames('const A = 1;\nexport { A as "B" };\n'), ['"B": A']);
+  assert.deepEqual(exportedNames("const A = 1, C = 2;\nexport { A as 'B c', C /* note */ };\n"), ['"B c": A', "C"]);
+});
