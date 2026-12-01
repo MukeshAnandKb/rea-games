@@ -136,7 +136,7 @@ static func js_round(v: float) -> float:
 
 func rng() -> float:
 	if live:
-		return randf()
+		return minf(randf(), 0.999999999999)
 	if used >= tape.size():
 		overrun = true
 		return 0.0

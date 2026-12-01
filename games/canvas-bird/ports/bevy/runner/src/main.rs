@@ -13,6 +13,9 @@ fn num(x: f64) -> String {
     if x.fract() == 0.0 && x.abs() < 1e21 {
         return format!("{}", x as i128);
     }
+    if (1e-6..1e21).contains(&x.abs()) {
+        return format!("{x}");
+    }
     serde_json::Number::from_f64(x)
         .map(|n| n.to_string())
         .unwrap_or_default()
@@ -61,6 +64,14 @@ fn frame(calls: &[Call]) -> Value {
     Value::Array(calls.iter().map(|c| Value::String(call(c))).collect())
 }
 
+fn flag(v: &Value, k: &str) -> bool {
+    match v.get(k) {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => panic!("{k} must be a boolean"),
+    }
+}
+
 fn main() {
     let mut text = String::new();
     std::io::stdin()
@@ -89,8 +100,8 @@ fn main() {
     let mut trace = Vec::with_capacity(inputs.len() + 1);
     trace.push(frame(&g.load()));
     for i in inputs {
-        let dt = i["dt"].as_f64().unwrap_or(0.0);
-        let click = matches!(i.get("click"), Some(Value::Bool(true)));
+        let dt = i["dt"].as_f64().expect("dt must be a number");
+        let click = flag(i, "click");
         trace.push(frame(&g.step(dt, click)));
     }
     let mut out = serde_json::Map::new();
@@ -99,4 +110,31 @@ fn main() {
     let mut so = std::io::stdout().lock();
     serde_json::to_writer(&mut so, &Value::Object(out)).unwrap();
     so.flush().unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::num;
+
+    #[test]
+    fn num_prints_like_javascript() {
+        for (x, js) in [
+            (0.0, "0"),
+            (-0.0, "0"),
+            (3.0, "3"),
+            (-3.0, "-3"),
+            (0.5, "0.5"),
+            (0.1 + 0.2, "0.30000000000000004"),
+            (1e-5, "0.00001"),
+            (1.2345e-5, "0.000012345"),
+            (1e-6, "0.000001"),
+            (1.5e-6, "0.0000015"),
+            (-1.5e-6, "-0.0000015"),
+            (9.99e-7, "9.99e-7"),
+            (1e-7, "1e-7"),
+            (1.5e-10, "1.5e-10"),
+        ] {
+            assert_eq!(num(x), js, "{x:e}");
+        }
+    }
 }

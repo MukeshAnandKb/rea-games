@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { listGames, loadGame, verifyGames, summaryLines, packCases, packLine } from "../lib/verify.mjs";
+import { listGames, loadGame, caseFiles, verifyGames, summaryLines, packCases, packLine, snapshotCases, removeStaleCases } from "../lib/verify.mjs";
 import { scaffold } from "../lib/scaffold.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,13 +53,11 @@ async function main() {
     let hadError = false;
     for (const g of listGames(root)) try {
       const { dir, meta } = loadGame(root, g);
-      const cd = path.join(dir, "cases");
-      const cases = fs.existsSync(cd)
-        ? fs.readdirSync(cd).filter((f) => f.endsWith(".json") || f.endsWith(".json.gz")).length
-        : 0;
-      console.log(`${g.padEnd(12)} original: ${meta.original.repo} (${meta.original.license})  ports: ${Object.keys(meta.ports).join(", ")}  cases: ${cases}`);
+      const original = meta.original?.repo ? `${meta.original.repo} (${meta.original.license ?? "unknown licence"})` : "unknown";
+      console.log(`${g.padEnd(12)} original: ${original}  ports: ${Object.keys(meta.ports).join(", ")}  cases: ${caseFiles(dir).length}`);
     } catch (e) { hadError = true; console.error(e.message); }
-    if (hadError) process.exitCode = 1; return;
+    if (hadError) process.exitCode = 1;
+    return;
   }
   if (cmd === "new") {
     if (!rest[0]) {
@@ -89,10 +87,11 @@ async function main() {
     const g = rest[0];
     const { dir, meta } = loadGame(root, g);
     const mod = await import(pathToFileURL(path.join(dir, meta.record)).href);
+    const before = snapshotCases(dir);
     const result = await mod.record();
-    const cd = path.join(dir, "cases");
-    if (fs.existsSync(cd)) for (const f of fs.readdirSync(cd)) if (f.endsWith(".json.gz")) fs.rmSync(path.join(cd, f)); // packed copies would go stale
+    const dropped = removeStaleCases(dir, before); // packed copies, and cases it no longer writes, would go stale
     console.log(`recorded ${g}:`, result);
+    if (dropped.length) console.log(`removed cases the recorder no longer writes: ${dropped.join(", ")}`);
     return;
   }
   if (cmd === "pack") {
@@ -138,15 +137,25 @@ async function main() {
       return;
     }
     const names = game === "all" ? listGames(root) : [game];
+    if (names.length === 0) {
+      console.error("no games found in games/");
+      process.exitCode = 1;
+      return;
+    }
     const results = verifyGames(root, names, portName, console.log, { skipMissing: game === "all" });
     if (results.length > 1 || (game === "all" && results.some((r) => r.error))) {
       console.log(["", "summary", ...summaryLines(results).map((l) => "  " + l)].join("\n"));
     }
     if (results.length && results.every((r) => r.skipped)) console.error(`no game has a "${portName}" port`);
-    process.exit(results.some((r) => r.error || r.failures.length) || results.every((r) => r.skipped) ? 1 : 0);
+    process.exitCode = results.some((r) => r.error || r.failures.length) || results.every((r) => r.skipped) ? 1 : 0;
+    return;
   }
   console.error(`rea-games: unknown command "${cmd}"\n`);
   console.error(help);
-  process.exit(2);
+  process.exitCode = 2;
 }
-main().catch((e) => { console.error(e.message); process.exit(1); });
+// A failed record can leave a browser or a server open, so a failure still ends the process, once what was printed is written.
+main().catch((e) => {
+  process.exitCode = 1;
+  process.stdout.write("", () => process.stderr.write(`${e.message}\n`, () => process.exit()));
+});

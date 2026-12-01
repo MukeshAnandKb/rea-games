@@ -15,7 +15,8 @@ const pages = {
   "docs/play/blocks.html": () => fs.readFileSync(path.join(root, "docs/play/blocks.html"), "utf8"),
 };
 
-function openPage(html) {
+// store: a stand-in for localStorage; writes.fail is how many setItem calls throw before they work
+function openPage(html, store = {}, writes = { fail: 0 }) {
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes("new Blocks"));
   const ctx2d = new Proxy({}, { get: () => () => {} });
   const elements = new Map();
@@ -37,7 +38,7 @@ function openPage(html) {
     }
     return elements.get(id);
   };
-  const listeners = {};
+  const listeners = {}, windowListeners = {};
   let frame = null, now = 0;
   const addListener = (type, fn) => { (listeners[type] ??= []).push(fn); };
   const document = { getElementById: el, querySelectorAll: () => [], addEventListener: addListener };
@@ -45,10 +46,10 @@ function openPage(html) {
   const seen = {};
   vm.runInNewContext(script.replace("const game = new Blocks(", "const game = seen.game = new Blocks("), {
     document,
-    window: {},
+    window: { addEventListener: (type, fn) => { (windowListeners[type] ??= []).push(fn); } },
     Math,
     seen,
-    localStorage: { getItem: () => null, setItem() {} },
+    localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { if (writes.fail-- > 0) throw new Error("quota"); store[k] = String(v); } },
     performance: { now: () => now },
     requestAnimationFrame: (fn) => { frame = fn; },
   });
@@ -64,7 +65,8 @@ function openPage(html) {
   };
   const click = (id) => { for (const fn of el(id).listeners.click ?? []) fn(); tick(); };
   tick();
-  return { tick, key, click, send, live, game: seen.game, text: (id) => el(id).textContent };
+  const pagehide = () => { for (const fn of windowListeners.pagehide ?? []) fn({}); };
+  return { tick, key, click, send, pagehide, live, game: seen.game, text: (id) => el(id).textContent };
 }
 
 for (const [name, read] of Object.entries(pages)) {
@@ -120,5 +122,52 @@ for (const [name, read] of Object.entries(pages)) {
     const afterRight = page.game.cur.x;
     assert.ok((afterLeft === x - 1 && afterRight === x) || (afterLeft === x && afterRight === x + 1),
       `left then right from ${x} went ${afterLeft} then ${afterRight}`);
+  });
+
+  test(`${name}: ignores a stored best that is not a score`, () => {
+    for (const [stored, shown] of [["12", "12"], ["abc", "0"], ["-5", "0"], ["Infinity", "0"], ["1e999", "0"], ["3.7", "3"], ["", "0"]]) {
+      const page = openPage(read(), { "blocks-best": stored });
+      page.tick();
+      assert.equal(page.text("best"), shown, JSON.stringify(stored));
+    }
+  });
+
+  // soft drops until the game has a score; the best box already shows it
+  function scoreSome(page) {
+    page.key(" ");
+    for (let i = 0; i < 30 && page.game.score === 0; i++) page.key("ArrowDown");
+    assert.ok(page.game.score > 0, "the game has a score");
+    return page.game.score;
+  }
+
+  test(`${name}: New game in the middle of a game keeps the best the BEST box showed`, () => {
+    const store = {};
+    const page = openPage(read(), store);
+    const score = scoreSome(page);
+    assert.equal(page.text("best"), String(score));
+    page.click("restart");
+    assert.equal(store["blocks-best"], String(score));
+    assert.equal(page.text("best"), String(score));
+    assert.equal(openPage(read(), store).text("best"), String(score), "a reload shows it");
+  });
+
+  test(`${name}: closing the page in the middle of a game keeps the best the BEST box showed`, () => {
+    const store = {};
+    const page = openPage(read(), store);
+    const score = scoreSome(page);
+    assert.equal(store["blocks-best"], undefined);
+    page.pagehide();
+    assert.equal(store["blocks-best"], String(score));
+  });
+
+  test(`${name}: a best that could not be written is written again later, and the BEST box keeps it meanwhile`, () => {
+    const store = {};
+    const page = openPage(read(), store, { fail: 1 });
+    const score = scoreSome(page);
+    page.key("Escape");
+    assert.equal(store["blocks-best"], undefined, "the first write failed");
+    assert.equal(page.text("best"), String(score));
+    page.pagehide();
+    assert.equal(store["blocks-best"], String(score));
   });
 }

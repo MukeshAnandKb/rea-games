@@ -1,7 +1,7 @@
 // Runner protocol: a case on stdin, the port's trace on stdout.
 import { Blocks } from "./blocks.mjs";
 
-const c = JSON.parse(await new Promise((r) => { let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => r(s)); }));
+const c = JSON.parse(Buffer.concat(await Array.fromAsync(process.stdin)).toString("utf8"));
 let used = 0;
 const rng = () => { if (used >= c.tape.length) throw new Error("port asked for more random numbers than the original used"); return c.tape[used++]; };
 const g = new Blocks({ rng, clock0: c.clock0 });

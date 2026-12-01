@@ -1,9 +1,7 @@
 //! Playable Canvas Bird: bird-core runs the rules at 60 steps a second, Bevy draws plain shapes.
 //! Click, tap or press Space to flap; click after losing to restart. The score is in the window title.
 use bevy::prelude::*;
-use bird_core::{Bird, BIRD_H, BIRD_W, BIRD_X, H, PIPE_H, PIPE_W, W};
-
-const STEP_MS: f64 = 1000.0 / 60.0;
+use bird_core::{Bird, Pacer, BIRD_H, BIRD_W, BIRD_X, H, PIPE_H, PIPE_W, W};
 
 /// A small xorshift64* generator, seeded from the clock, for the live game's random numbers.
 struct Prng(u64);
@@ -27,7 +25,7 @@ impl Prng {
 
 struct Game {
     bird: Bird,
-    acc: f64,
+    pacer: Pacer,
 }
 
 #[derive(Component)]
@@ -51,7 +49,7 @@ fn main() {
                 b.load();
                 b
             },
-            acc: 0.0,
+            pacer: Pacer::new(),
         })
         .add_systems(Startup, |mut commands: Commands| {
             commands.spawn(Camera2d);
@@ -68,15 +66,13 @@ fn tick(
     mut game: NonSendMut<Game>,
 ) {
     let g = &mut *game;
-    let mut click = keys.just_pressed(KeyCode::Space)
+    if keys.just_pressed(KeyCode::Space)
         || mouse.just_pressed(MouseButton::Left)
-        || touches.any_just_pressed();
-    g.acc += (time.delta_secs_f64() * 1000.0).min(250.0);
-    while g.acc >= STEP_MS {
-        g.acc -= STEP_MS;
-        g.bird.step(STEP_MS, click);
-        click = false;
+        || touches.any_just_pressed()
+    {
+        g.pacer.click();
     }
+    g.pacer.frame(time.delta_secs_f64() * 1000.0, &mut g.bird);
 }
 
 /// Rectangle in game pixels (y down, 640x480).

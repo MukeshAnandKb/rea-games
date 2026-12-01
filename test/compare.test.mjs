@@ -18,6 +18,19 @@ test("arrays of different lengths", () => {
   assert.equal(firstDiff({ trace: [] }, { trace: [{}] }), ".trace: length 0 != 1");
 });
 
+test("a difference in the common part is reported before a length mismatch", () => {
+  assert.equal(firstDiff([{ x: 1 }, { x: 2 }, { x: 3 }], [{ x: 1 }, { x: 9 }]), "[1].x: 2 != 9");
+  assert.equal(firstDiff([{ x: 1 }], [{ x: 7 }, { x: 2 }]), "[0].x: 1 != 7");
+  assert.equal(firstDiff([1, 2, 3], [1, 2]), "(root): length 3 != 2");
+  assert.equal(firstDiff({ trace: [{ a: 1 }, { a: 2 }] }, { trace: [{ a: 1 }, { a: 5 }, { a: 6 }] }), ".trace[1].a: 2 != 5");
+});
+
+test("a path prefix is kept in front of the path and names the root", () => {
+  assert.equal(firstDiff([{ y: 46 }], [{ y: 45.5 }], "trace"), "trace[0].y: 46 != 45.5");
+  assert.equal(firstDiff([1, 2, 3], [1, 2], "trace"), "trace: length 3 != 2");
+  assert.equal(firstDiff([{ a: 1 }], [{}], "trace"), "trace[0].a: missing in port");
+});
+
 test("the message names the nested path", () => {
   const board = (v) => ({ board: [[0, 0], [0, 0], [0, v]] });
   assert.equal(firstDiff(board(2), board(4)), ".board[2][1]: 2 != 4");

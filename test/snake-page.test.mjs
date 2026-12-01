@@ -17,7 +17,8 @@ const pages = {
 };
 
 // store: a stand-in for localStorage (null: no storage at all, as in a page that may not use it)
-function openPage(html, store = null) {
+// writes.fail: how many setItem calls throw before they work
+function openPage(html, store = null, writes = { fail: 0 }) {
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes("new Snake"));
   const elements = new Map();
   const el = (id) => {
@@ -51,7 +52,7 @@ function openPage(html, store = null) {
   vm.runInNewContext(script, {
     // the first food lands at row 10, column 13, away from every path the tests take
     document, window: { devicePixelRatio: 1 }, Math: Object.assign(Object.create(Math), { random: () => 0.5 }),
-    ...(store ? { localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } } } : {}),
+    ...(store ? { localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { if (writes.fail-- > 0) throw new Error("quota"); store[k] = String(v); } } } : {}),
     performance: { now: () => now },
     requestAnimationFrame: (fn) => { frame = fn; },
   });
@@ -144,6 +145,23 @@ for (const [name, load] of Object.entries(pages)) {
     q.press("ArrowUp");
     for (let i = 0; i < 20; i++) q.tick(16);
     assert.equal(q.text("msgtitle"), "Game over", "a length of 1 does not beat 7, so no new-best message");
+  });
+
+  test(`${name}: ignores a stored best that is not a length`, () => {
+    for (const [stored, shown] of [["7", "7"], ["abc", "0"], ["-5", "0"], ["Infinity", "0"], ["1e999", "0"], ["3.7", "3"], ["", "0"]]) {
+      const p = openPage(load(), { "rea-snake-best": stored });
+      assert.equal(p.text("best"), shown, JSON.stringify(stored));
+    }
+  });
+
+  test(`${name}: a best that could not be written is written again`, () => {
+    const store = {};
+    const p = openPage(load(), store, { fail: 1 });
+    p.press(" ");
+    p.press("ArrowUp");
+    for (let i = 0; i < 20; i++) p.tick(16);
+    assert.equal(p.text("best"), "1");
+    assert.equal(store["rea-snake-best"], "1");
   });
 
   test(`${name}: hiding the page pauses a game, and the arrow keys are left to a focused speed list`, () => {

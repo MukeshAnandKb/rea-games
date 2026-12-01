@@ -151,3 +151,70 @@ which is true for an explicitly unflagged tile (`0`), not only a flagged one (`1
 next to a revealed number makes a later chord overcount and reveal hidden neighbours, including mines. Do not probe
 tiles with right clicks in a test: walk the keyboard cursor and read the `#live` announcement instead
 (`test/mines-keyboard.test.mjs`).
+
+**A killed `record` left old and new cases side by side, and `verify` said every case was identical.** Recorders wrote
+`cases/<name>.json` in place and `rea-games record` removed the old `.json.gz` files only after the recorder returned, so a
+kill or a browser timeout mid-run left fresh `.json` next to the old packed copies and `verify` replayed both ("47/47" for
+a 36-case game). Recorders now write through `stageCases` (`lib/stage.mjs`), which swaps the cases in only when the whole
+run succeeded, and `verify`, `list` and `pack` refuse a case stored as both `x.json` and `x.json.gz`. A new recorder
+starts from the `rea-games new` stub; test it with a run that is killed halfway.
+
+**A port that ignored SIGTERM held `verify` for as long as it liked.** The 120 s limit sent SIGTERM to the runner only, so a
+port that ignored it (or a cargo or shell wrapper that started a helper) outlived the limit and the helper outlived
+`verify`. Run each port in its own process group and kill the group with SIGKILL at the limit.
+
+**`process.exit()` cut off `verify`'s summary when output was piped.** Output past about 64 KB was still queued when the
+process exited, so a reader on a pipe never saw the summary line. Set `process.exitCode` and return; call `process.exit`
+only after the writes finished.
+
+**The test suite changed with the shell it ran in.** `FORCE_COLOR=1` (exported by turbo, pnpm and some CI wrappers) coloured
+the child processes' output, `crashReason` lost the error line, and three tests failed. Strip colour codes where output is
+parsed, and start test children without `FORCE_COLOR`. Guard tests that run write commands (`new`, `record`) belong in a
+temporary copy of `bin/` and `lib/`, not the real repository.
+
+**The bundled page was not the module page.** The bundler read exports with a regex over raw source, so `export function
+*gen`, non-ASCII names and an `export` line inside a comment or template gave a page that lost or invented a name, and
+the bundle was sloppy-mode while the module script was strict. `scripts/exported-names.mjs` now scans source with
+comments, strings and templates blanked, bundles are strict, and an import cycle stops the bundle. Run a new bundler
+rule against a real ES module, not against the regex's own idea of one.
+
+**A persisted best score was believed without being checked.** `+localStorage.getItem(key) || 0` accepts `Infinity`,
+`-5` and `3.7`, so one corrupted or foreign value showed a best that could never be beaten. Accept a stored best only if it
+is a finite number at or above 0 and round it down, and advance the cached best only after `setItem` succeeded so a
+failed write is tried again. Save a best the screen already shows before New game and on `pagehide`.
+
+**A page timer counted callbacks, not time.** Mines added 100 ms per `setInterval` call, so a throttled or blocked tab
+slowed the HUD clock tenfold. Step with the difference of `performance.now()` readings, as Cruel Mines does.
+
+**Per-button interval ids were overwritten by a second finger.** Blocks' pad button kept one `timer` variable; a second
+`pointerdown` replaced it, and after both fingers lifted the first interval repeated the move forever. Clear before set,
+and test two pointers on one button, not one.
+
+**A blur handler restarted a crashed game.** Dino sent a jump release on window blur and the game treats a jump release
+after a crash as the restart. Releasing held keys on blur must not go through a path that has a side effect.
+
+**Bevy's `just_pressed` is one render frame long, and a render frame can run no game step.** At 75 Hz and faster the
+fixed-step loop skipped steps, so a click or a key release landed in a frame that dropped it and the dino stayed ducking.
+Push key events into the core's queue (`Pacer` in the bird and dino cores) and apply them in order in the first step
+that runs; test it with render frames shorter than a step.
+
+**A runner returned instead of failing when the tape ran out.** Cruel Mines' web runner kept counting past the end of the
+tape, so a short tape produced a trace instead of an error. Every runner throws on tape underrun and on a missing or
+wrongly typed field.
+
+**A GAME.md claim about leftover callbacks was never checked against the traces.** Dino's spec described an update chain
+that survived a crash; `rafPending` is 0 in all 44 recorded crashes. When the spec says a callback stays pending, count
+it in the recording.
+
+**A release published without the checks that guard it, and could not be re-run.** `release.yml` ran only
+`verify all --port web`, so a missed plugin version would have reached npm, and a failed release step could not be
+repeated because `gh release create` failed on an existing release. Run `npm test` and `node scripts/bundle.mjs --check`
+before publishing, treat an existing release as an update, and compare the published `gitHead` with `$GITHUB_SHA` before
+skipping a publish.
+
+**A manifest pointed at files the npm package did not ship.** `docs/game-md.md` and the plugin logo were linked but not in
+`files`. `npm pack --dry-run --json` is the check; a `files` list of directories proves nothing.
+
+**A demo script served the whole disk to the network.** Four demos joined the request path to the folder with no
+containment check and bound 0.0.0.0. Use `serveDir` from `lib/serve.mjs` (127.0.0.1, refuses paths outside the folder),
+find Playwright with `loadPlaywright()`, and close the browser and any server in a `finally`, in drivers too.

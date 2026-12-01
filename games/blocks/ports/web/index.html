@@ -91,13 +91,15 @@ import { Blocks, W, H, cellsOf } from "./blocks.mjs";
   const rng = TAPE ? () => { if (used >= TAPE.length) throw new Error("tape used up"); return TAPE[used++]; } : Math.random;
   const game = new Blocks({ rng, clock0: TAPE ? 1000000 : Math.floor(performance.now()) });
   let best = 0;
-  try { best = +localStorage.getItem("blocks-best") || 0; } catch {}
+  try { const v = Math.floor(+localStorage.getItem("blocks-best")); if (v >= 0 && Number.isFinite(v)) best = v; } catch {}
+  let saved = best;
   let keys = [];
   let started = false, over = false;
 
   function press(k) { keys.push(k); }
   function tick(dt = STEP) {
     const wasPlaying = game.playing, restarted = keys.includes("play");
+    if (restarted) remember();
     game.step({ dt, keys });
     keys = [];
     if (wasPlaying && !game.playing) { over = true; remember(); say("Game over, " + game.score + " points, " + game.rows + " rows"); }
@@ -107,7 +109,8 @@ import { Blocks, W, H, cellsOf } from "./blocks.mjs";
   }
   function say(text) { $("live").textContent = text; }
   function remember() {
-    if (game.score > best) { best = game.score; try { localStorage.setItem("blocks-best", String(best)); } catch {} }
+    best = Math.max(best, game.score);
+    if (best > saved) try { localStorage.setItem("blocks-best", String(best)); saved = best; } catch {}
   }
 
   // ---- drawing: flat squares with a light top edge, no textures
@@ -165,6 +168,7 @@ import { Blocks, W, H, cellsOf } from "./blocks.mjs";
     b.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       press(b.dataset.k);
+      stop();
       if (b.dataset.k !== "up") timer = setInterval(() => press(b.dataset.k), 90); // hold to repeat
     });
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, stop);
@@ -187,6 +191,7 @@ import { Blocks, W, H, cellsOf } from "./blocks.mjs";
     tapeUsed: () => used,
   };
   document.addEventListener("visibilitychange", () => { last = null; });
+  window.addEventListener("pagehide", remember);
   requestAnimationFrame(frame);
 })();
 </script>

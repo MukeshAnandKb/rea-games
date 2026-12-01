@@ -99,9 +99,9 @@ for (const [name, read] of Object.entries(pages)) {
     assert.equal(page.live(), page.title());
   });
 
-  test(`${name}: Ctrl and Cmd shortcuts are left to the browser (issue #202)`, () => {
+  test(`${name}: Ctrl, Cmd and Alt shortcuts are left to the browser (issues #202, #227)`, () => {
     const page = openPage(read());
-    for (const mod of ["ctrlKey", "metaKey"]) {
+    for (const mod of ["ctrlKey", "metaKey", "altKey"]) {
       for (const k of ["p", "P", "0", "1", "q", "ArrowUp"]) {
         assert.equal(page.send("keydown", k, { [mod]: true }), false, `${mod}+${k} keydown should not be blocked`);
         assert.equal(page.send("keyup", k, { [mod]: true }), false, `${mod}+${k} keyup should not be blocked`);
@@ -124,6 +124,13 @@ for (const [name, read] of Object.entries(pages)) {
     page.send("keydown", "q");
     assert.equal(page.game.paddles[0].up, 1);
     page.send("keyup", "q", { ctrlKey: true });
+    assert.equal(page.game.paddles[0].up, 0);
+    // Alt+P does not move the paddle, and a key let go while Alt is down still stops it
+    page.send("keydown", "p", { altKey: true });
+    assert.equal(page.game.paddles[1].up, 0);
+    page.send("keydown", "q");
+    assert.equal(page.game.paddles[0].up, 1);
+    page.send("keyup", "q", { altKey: true });
     assert.equal(page.game.paddles[0].up, 0);
   });
 

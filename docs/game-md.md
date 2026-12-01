@@ -8,7 +8,7 @@ Keep these sections in this order, with these headings. Each one says what goes 
 
 ### Title and Original line
 
-`# <game>: behavior spec`, followed by an `Original:` line naming the source repo, its licence, and where it is vendored unmodified under `originals/<game>/`. Example: [games/2048/GAME.md](../games/2048/GAME.md).
+`# <game>: behavior spec`, followed by an `Original:` line saying what the original is, its licence, and where it is vendored unmodified under `originals/<game>/`. Name the source repo there (as [games/2048/GAME.md](../games/2048/GAME.md) does) unless the spec avoids the original's name because it is a trademark; `NOTICE` lists the repo of every original either way.
 
 ### What was recorded
 

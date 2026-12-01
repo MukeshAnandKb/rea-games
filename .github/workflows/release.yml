@@ -2,17 +2,24 @@ name: Release
 
 # Push a tag like v1.0.0 to publish that version to npm through trusted
 # publishing (no token) and create the GitHub release from
-# docs/releases/<tag>.md.
+# docs/releases/<tag>.md. The check job runs the same checks as verify.yml
+# with a read-only token; only the publish job can sign in to npm. A re-run
+# for the same tag finishes the job: an npm version that was published from
+# this commit is kept, one published from another commit stops the run, and
+# an existing GitHub release gets the notes of this commit.
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -20,7 +27,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          registry-url: https://registry.npmjs.org
 
       - name: Check the tag matches package.json
         run: |
@@ -33,24 +39,59 @@ jobs:
       - name: Check the release notes exist
         run: test -f "docs/releases/$GITHUB_REF_NAME.md"
 
+      - name: Unit tests (the plugin manifests carry this version)
+        run: npm test
+
+      - name: Play pages match their web ports
+        run: node scripts/bundle.mjs --check
+
       - name: Verify the web ports
         run: node bin/rea-games.mjs verify all --port web
 
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+
       # Trusted publishing: npm trusts this workflow through OpenID Connect, so
-      # no token is stored anywhere. It needs npm 11.5.1 or newer.
-      - name: Update npm
-        run: npm install -g npm@latest
+      # no token is stored anywhere. It needs npm 11.5.1 or newer, which the
+      # npm that comes with Node 26 is; only an older one is replaced, and
+      # only within npm 11.
+      - name: Check npm can publish with trusted publishing
+        run: |
+          if ! node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)"; then
+            npm install -g "npm@^11.5.1"
+          fi
 
       - name: Publish to npm
         run: |
           version="$(node -p 'require("./package.json").version')"
           if npm view "rea-games@$version" version >/dev/null 2>&1; then
-            echo "rea-games@$version is already on npm, skipping publish"
+            published="$(npm view "rea-games@$version" gitHead)"
+            if [ "$published" != "$GITHUB_SHA" ]; then
+              echo "rea-games@$version is on npm from commit '${published:-unknown}', not from $GITHUB_SHA. Bump the version and tag again." >&2
+              exit 1
+            fi
+            echo "rea-games@$version is already on npm from this commit, skipping publish"
           else
             npm publish --access public
           fi
 
       - name: Create the GitHub release
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" --verify-tag
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" --verify-tag
+          fi
         env:
           GH_TOKEN: ${{ github.token }}

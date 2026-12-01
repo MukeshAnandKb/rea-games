@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { exportedNames } from "../scripts/exported-names.mjs";
+import { exportedNames, stripExports } from "../scripts/exported-names.mjs";
 
 test("every binding of a multi-name export is kept", () => {
   assert.deepEqual(exportedNames("export const W = 10, H = 20;\n"), ["W", "H"]);
@@ -88,4 +88,40 @@ test("a next line that is a comment or starts with ++ / -- still ends the declar
   assert.deepEqual(exportedNames("export let A = 1\n--count\nexport let D = 4\n"), ["A", "D"]);
   assert.deepEqual(exportedNames("export const A = 1\nindex();\nexport const C = 3;\n"), ["A", "C"]);
   assert.deepEqual(exportedNames("export let A\n/foo,bar/.test(\"foo,bar\");\n"), ["A"]);
+});
+
+// The names a real ES module namespace holds, the way the page's own module script would see them.
+async function realNames(src) {
+  return Object.keys(await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"))).sort();
+}
+
+test("the names found are the names an ES module really exports", async () => {
+  const cases = {
+    "generator with a space before the star": "export function *gen() {}\nexport const B = 1;\n",
+    "generator with no space": "export function*gen() {}\n",
+    "async generator with a space": "export async function *agen() {}\n",
+    "non-ASCII const": "export const café = 1;\n",
+    "non-ASCII function": "export function é() {}\n",
+    "non-ASCII class": "export class Ünit {}\n",
+    "export line inside a block comment": "/*\nexport const OLD = 1;\n*/\nexport const NEW = 2;\n",
+    "export function line inside a block comment": "/*\nexport function OLD() {}\nexport { OLD2 };\n*/\nexport const NEW = 2;\n",
+    "export line inside a template literal": "const doc = `\nexport const FAKE = 1;\n`;\nexport const REAL = 2;\n",
+    "export line inside a nested template": "const doc = `a${`\nexport const FAKE = 1;\n`}b`;\nexport const REAL = 2;\n",
+    "nested template in a value": "export const A = `a${`b;`}c`, B = 2;\n",
+    "template with an object in its hole": "export const A = `a${{ x: 1 }.x}c`, B = 2;\n",
+    "line comment after a comma": "export const A = 1, // note\n  B = 2;\n",
+    "block comment after a comma": "export const A = 1, /* note */\n  B = 2;\n",
+    "comment between the words": "export const /* a, b */ A = 1, B = 2;\n",
+    "regex holding a quote": "export const R = /'/, S = 2;\n",
+    "string holding a semicolon": "export const A = 'x;y', B = 2;\n",
+  };
+  for (const [label, src] of Object.entries(cases)) {
+    assert.deepEqual(exportedNames(src).sort(), await realNames(src), label);
+  }
+});
+
+test("an export inside a comment or a template is neither a name nor stripped", () => {
+  const src = "/*\nexport const OLD = 1;\n*/\nconst doc = `\nexport const FAKE = 1;\n`;\nexport const REAL = 2;\n";
+  const out = stripExports(src);
+  assert.equal(out, "/*\nexport const OLD = 1;\n*/\nconst doc = `\nexport const FAKE = 1;\n`;\nconst REAL = 2;\n");
 });

@@ -245,41 +245,47 @@ export async function openOriginal({ seed = 1, headless = true } = {}) {
     throw new Error(`Local jQuery missing at ${LOCAL_JQUERY}`);
   }
   const jqueryCode = fs.readFileSync(LOCAL_JQUERY, "utf8");
-  const { server, baseUrl } = await startStaticServer();
   const { chromium } = loadPlaywright();
-  let browser;
+  const { server, baseUrl } = await startStaticServer();
+  let browser, page, initial;
   try {
-    browser = await chromium.launch({ headless });
-  } catch {
-    browser = await chromium.launch({ headless, channel: "chrome" });
-  }
-
-  const page = await browser.newPage({
-    viewport: { width: 1000, height: 800 },
-    deviceScaleFactor: 1,
-  });
-
-  await page.route("**/*", (route) => {
-    const url = route.request().url();
-    if (url.startsWith(baseUrl)) return route.continue();
-    if (url.includes("jquery")) {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/javascript; charset=utf-8",
-        body: jqueryCode,
-      });
+    try {
+      browser = await chromium.launch({ headless });
+    } catch {
+      browser = await chromium.launch({ headless, channel: "chrome" });
     }
-    return route.fulfill({ status: 200, contentType: "text/plain", body: "" });
-  });
 
-  await page.addInitScript(install, { seed, T0 });
-  await page.goto(`${baseUrl}/index.html`, { waitUntil: "load" });
-  await page.evaluate(() => {
-    if (!window.__mines.ready()) window.__mines.advance(50);
-    window.__mines.resetTape();
-  });
+    page = await browser.newPage({
+      viewport: { width: 1000, height: 800 },
+      deviceScaleFactor: 1,
+    });
 
-  const initial = await page.evaluate(() => window.__mines.state());
+    await page.route("**/*", (route) => {
+      const url = route.request().url();
+      if (url.startsWith(baseUrl)) return route.continue();
+      if (url.includes("jquery")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/javascript; charset=utf-8",
+          body: jqueryCode,
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "text/plain", body: "" });
+    });
+
+    await page.addInitScript(install, { seed, T0 });
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: "load" });
+    await page.evaluate(() => {
+      if (!window.__mines.ready()) window.__mines.advance(50);
+      window.__mines.resetTape();
+    });
+
+    initial = await page.evaluate(() => window.__mines.state());
+  } catch (e) {
+    await browser?.close().catch(() => {});
+    server.close();
+    throw e;
+  }
   return {
     page,
     initial,
@@ -287,8 +293,11 @@ export async function openOriginal({ seed = 1, headless = true } = {}) {
       page.evaluate(([d, a]) => window.__mines.step(d, a), [dt, action]),
     tape: () => page.evaluate(() => window.__mines.tape()),
     close: async () => {
-      await browser.close();
-      server.close();
+      try {
+        await browser.close();
+      } finally {
+        server.close();
+      }
     },
   };
 }

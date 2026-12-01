@@ -84,6 +84,7 @@ addEventListener("load", () => {
 </script>
 <script>
 (() => {
+"use strict";
 const __mod0 = (() => {
 // Snake: the rules of the snake game, as pure logic. No DOM, no real clock, no Math.random: the caller hands in
 // `rng` (a function returning [0,1)) and calls step(input) once per input. The game keeps its own clock and timer
@@ -248,7 +249,7 @@ class Snake {
     if (!this.alert) return;
     const then = this.alert.then;
     this.alert = null;
-    this.focus = "body";
+    if (this.focus === "ok") this.focus = "body";
     this.show(then);
   }
   startFromWelcome() {
@@ -355,8 +356,8 @@ const { Snake, boardSize, READY, PLAYING } = __mod0;
   const game = new Snake({ rng, viewport: VIEW, clock0: TAPE ? 1000000 : Math.floor(performance.now()) });
   // the best length is kept between visits, as the original keeps its high score (not in a replayed demo)
   let saved = 0;
-  if (!TAPE) try { saved = Math.max(0, Math.floor(+localStorage.getItem("rea-snake-best") || 0)); game.best = saved; game.shown[1] = saved; } catch {}
-  const keep = () => { if (TAPE || game.best === saved) return; saved = game.best; try { localStorage.setItem("rea-snake-best", String(saved)); } catch {} };
+  if (!TAPE) try { const v = Math.floor(+localStorage.getItem("rea-snake-best")); saved = v >= 0 && Number.isFinite(v) ? v : 0; game.best = saved; game.shown[1] = saved; } catch {}
+  const keep = () => { if (TAPE || game.best === saved) return; try { localStorage.setItem("rea-snake-best", String(game.best)); saved = game.best; } catch {} };
 
   const speed = $("speed");
   speed.addEventListener("change", () => { game.setMode(speed.value); speed.blur(); });

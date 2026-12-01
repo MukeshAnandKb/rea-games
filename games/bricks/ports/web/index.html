@@ -99,7 +99,7 @@ import { Bricks, KEY, COLS } from "./bricks.mjs";
   const $ = (id) => document.getElementById(id);
   const set = (id, v) => { const el = $(id), s = String(v); if (el.textContent !== s) el.textContent = s; };
   let best = 1000, ended = null; // how the last game ended: "lost" or "left"
-  try { best = +localStorage.getItem("bricks-best") || 1000; } catch {}
+  try { const v = Math.floor(+localStorage.getItem("bricks-best")); if (v >= 0 && Number.isFinite(v)) best = v || 1000; } catch {}
   const game = new Bricks({ rng: Math.random, levels: LEVELS, clock0: Math.floor(performance.now()), highscore: best });
   const OX = game.court.left - game.chunk, OY = game.court.top - 2 * game.chunk; // the canvas ends at the court floor; a missed ball drops out of sight
 

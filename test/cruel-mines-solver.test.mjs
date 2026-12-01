@@ -89,3 +89,14 @@ test("cruel-mines solver: a picked layout always answers its question, and a wro
     }
   }
 });
+
+test("solver-choice.mjs refuses a --samples that is not a whole number, before it measures anything", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const script = new URL("../games/cruel-mines/solver-choice.mjs", import.meta.url).pathname;
+  for (const args of [["--samples"], ["--samples", "abc"], ["--samples", "-1"], ["--samples", "2.5"]]) {
+    const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", timeout: 15000 });
+    assert.equal(r.error, undefined, `${args.join(" ")}: it must stop at once`);
+    assert.equal(r.status, 2, args.join(" "));
+    assert.match(r.stderr, /--samples needs a whole number/, args.join(" "));
+  }
+});

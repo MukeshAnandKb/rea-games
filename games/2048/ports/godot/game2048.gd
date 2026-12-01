@@ -21,7 +21,7 @@ func _init(p_tape: Array, initial, p_live := false) -> void:
 
 func rng() -> float:
 	if live:
-		return randf()
+		return minf(randf(), 0.999999999999)
 	var v: float = tape[used]
 	used += 1
 	return v

@@ -55,6 +55,7 @@
 </main>
 <script>
 (() => {
+"use strict";
 const __mod0 = (() => {
 // 2048, written from games/2048/GAME.md. Cells are stored as cells[x][y] (column first),
 // the same layout the recording uses, so snapshots compare directly.
@@ -170,8 +171,9 @@ const game = new Game2048();
 // from localStorage and saves it whenever it rises, as the Blocks, Dino and Bird pages do.
 // The name is storedBest, not best: draw() writes best.textContent, relying on the implicit global
 // for <b id="best">, and a `let best` here would shadow it.
+const readBest = () => { const v = Math.floor(+localStorage.getItem("rea-2048-best")); return v >= 0 && Number.isFinite(v) ? v : 0; };
 let storedBest = 0;
-try { storedBest = +localStorage.getItem("rea-2048-best") || 0; } catch {}
+try { storedBest = readBest(); } catch {}
 game.best = storedBest;
 const grid = document.getElementById("grid");
 const cells = [];
@@ -185,7 +187,7 @@ function draw() {
     // only after a successful write, so a failed write is retried on the next draw; game.best
     // is updated too so the score box below shows the persisted value, not the stale snapshot.
     let persisted = storedBest;
-    try { persisted = +localStorage.getItem("rea-2048-best") || 0; } catch {}
+    try { persisted = readBest(); } catch {}
     const next = Math.max(persisted, s.best);
     try { localStorage.setItem("rea-2048-best", String(next)); storedBest = next; game.best = next; } catch {}
   }
@@ -209,7 +211,7 @@ function draw() {
 }
 const key = { ArrowUp:0, w:0, ArrowRight:1, d:1, ArrowDown:2, s:2, ArrowLeft:3, a:3 };
 // Ctrl, Cmd and Alt shortcuts (select all, bookmark, save) belong to the browser, not the board
-addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.key in key) { e.preventDefault(); game.move(key[e.key]); draw(); } });
+addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (k in key) { e.preventDefault(); game.move(key[k]); draw(); } });
 let t0 = null;
 const board = document.getElementById("board");
 board.addEventListener("touchstart", (e) => { t0 = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });

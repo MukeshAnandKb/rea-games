@@ -44,7 +44,7 @@ const ctx = cv.getContext("2d");
 const live = document.getElementById("live");
 const bestEl = document.getElementById("best");
 let best = 0;
-try { best = +localStorage.getItem("canvas-bird-best") || 0; } catch {}
+try { const n = Math.floor(+localStorage.getItem("canvas-bird-best")); best = Number.isSafeInteger(n) && n > 0 ? n : 0; } catch {}
 bestEl.textContent = best;
 
 // DEMO HOOK (scripts/demo-canvas-bird.mjs): when window.__tape is set, the game draws its random numbers from
@@ -73,7 +73,7 @@ function beep(freq, len, type = "square", gain = 0.05) {
 // ---- input
 function tap(e) { if (e) e.preventDefault(); clickPending = true; }
 cv.addEventListener("pointerdown", tap);
-addEventListener("keydown", (e) => { if (e.code === "Space" || e.code === "ArrowUp" || (e.code === "Enter" && e.target.tagName !== "A")) { if (!e.repeat) tap(e); } });
+addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.code === "Space" || e.code === "ArrowUp" || (e.code === "Enter" && e.target.tagName !== "A")) { if (!e.repeat) tap(e); } });
 
 // ---- own art, all drawn here
 const sky = ctx.createLinearGradient(0, 0, 0, H);

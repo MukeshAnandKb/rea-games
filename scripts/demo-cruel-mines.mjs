@@ -5,12 +5,12 @@
 // Usage: node scripts/demo-cruel-mines.mjs [out.gif] [case] [board: 0 is the case's first "new" input]
 import fs from "node:fs";
 import path from "node:path";
-import http from "node:http";
 import os from "node:os";
 import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "../lib/playwright.mjs";
+import { serveDir } from "../lib/serve.mjs";
 import { openOriginal } from "../games/cruel-mines/driver.mjs";
 
 const pw = loadPlaywright();
@@ -26,27 +26,16 @@ const news = c.inputs.map((i, n) => (i.action?.type === "new" ? n : -1)).filter(
 const first = news[BOARD];
 const last = news[BOARD + 1] ?? c.inputs.length;
 
-// serves the port's folder only, on this machine only: a path that does not decode is a 400, one outside the folder a 404
-const serve = (dir) => new Promise((res) => {
-  const s = http.createServer((q, r) => {
-    let f;
-    try { f = path.resolve(dir, q.url === "/" ? "index.html" : "." + decodeURIComponent(q.url.split("?")[0])); }
-    catch { r.statusCode = 400; r.end(); return; }
-    if (!f.startsWith(dir + path.sep)) { r.statusCode = 404; r.end(); return; }
-    try { r.setHeader("content-type", f.endsWith(".html") ? "text/html" : "text/javascript"); r.end(fs.readFileSync(f)); } catch { r.statusCode = 404; r.end(); }
-  }).listen(0, "127.0.0.1", () => res(s));
-});
-
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rea-cruel-mines-"));
 let orig = null, browser = null, sPort = null;
 try {
   orig = await openOriginal({ seed: c.seed });
-  sPort = await serve(path.join(root, "games/cruel-mines/ports/web"));
+  sPort = await serveDir(path.join(root, "games/cruel-mines/ports/web"));
   browser = await pw.chromium.launch();
   const right = await browser.newPage({ viewport: { width: 520, height: 720 }, deviceScaleFactor: 1 });
   await right.addInitScript((rec) => { window.__case = rec; }, { tape: c.tape, shapes: c.shapes });
-  await right.goto(`http://127.0.0.1:${sPort.address().port}/`);
+  await right.goto(`${sPort.url}/`);
   await right.waitForFunction(() => window.__rea);
 
   const labels = [];
@@ -78,7 +67,7 @@ try {
   console.log("wrote", out);
 } finally {
   await browser?.close();
-  sPort?.close();
+  await sPort?.close();
   await orig?.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -95,7 +95,7 @@ down pipe moves 3 px after the up pipe in the same frame, so after the first rec
 
 Only `pipes[next]` is looked at. With `right = 134` (bird x + 64, the front edge), `px = down.x + 40`:
 
-- if `px < right < px + 24` (down.x between 70 and 94 exclusive, 8 frames at 3 px) and
+- if `px < right < px + 24` (down.x between 70 and 94 exclusive, 7 frames at 3 px) and
   (`top < down.y + 316` or `bottom > up.y`): hit. The top and bottom of the bird are the 64 px box.
 - if `bottom < 0` or `top > 480`: hit, whether or not a pipe is near.
 
@@ -131,7 +131,7 @@ Two clocks are compared with `now - counter > 33.33`:
 - The score stroke uses the stroke style the last splash frame left (`rgba(0,0,0,0.9199999999999999)` and so on),
   so the outline's opacity is a leftover; fill is plain white.
 - The first click does not flap. A click while the bird is falling after a hit does nothing.
-- Only the next pipe is checked and only for 8 frames: the 40 px offsets make the hit box 24 px wide inside a 64 px
+- Only the next pipe is checked and only for 7 frames: the 40 px offsets make the hit box 24 px wide inside a 64 px
   image, and the bird's front edge is the only thing tested (its back part can overlap a pipe image).
 - Falling speed stops growing at 8, flap speed is -6: from velocity -6 the bird rises about 120 px.
 - `playerBottomY < 0` is "above the top", so the bird that flew up can go on until its whole body is out of sight

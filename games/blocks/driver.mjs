@@ -80,12 +80,16 @@ export async function openOriginal({ seed = 1, headless = true } = {}) {
   let browser;
   try { browser = await chromium.launch({ headless }); }
   catch { browser = await chromium.launch({ headless, channel: "chrome" }); }
-  const page = await browser.newPage({ viewport: { width: 700, height: 700 } });
-  await page.addInitScript(install, { seed, T0, KEYCODES });
-  await page.goto(pathToFileURL(ORIGINAL).href, { waitUntil: "load" });
+  let page, initial;
+  try {
+    page = await browser.newPage({ viewport: { width: 700, height: 700 } });
+    await page.addInitScript(install, { seed, T0, KEYCODES });
+    await page.goto(pathToFileURL(ORIGINAL).href, { waitUntil: "load" });
+    initial = await page.evaluate(() => window.__blocks.state()); // the state window.onload's run() leaves
+  } catch (e) { await browser.close().catch(() => {}); throw e; }
   return {
     page,
-    initial: await page.evaluate(() => window.__blocks.state()), // the state window.onload's run() leaves
+    initial,
     // the original draws on every frame; the state after it is what the port must reproduce
     step: async ({ dt, keys = [] }) => page.evaluate(([d, k]) => { window.__blocks.step(d, k); return window.__blocks.state(); }, [dt, keys]),
     shot: (file) => page.screenshot({ path: file }),

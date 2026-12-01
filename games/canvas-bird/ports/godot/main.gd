@@ -25,7 +25,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		clicked = true
 
 func _process(delta: float) -> void:
-	acc += delta * 1000.0
+	acc += minf(delta * 1000.0, 100.0)
 	while acc >= STEP_MS:
 		acc -= STEP_MS
 		advance()

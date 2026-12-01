@@ -161,7 +161,7 @@ export class Snake {
     if (!this.alert) return;
     const then = this.alert.then;
     this.alert = null;
-    this.focus = "body";
+    if (this.focus === "ok") this.focus = "body";
     this.show(then);
   }
   startFromWelcome() {

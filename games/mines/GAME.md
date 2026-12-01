@@ -94,3 +94,5 @@ For each input `{ dt, action }`:
 ## Not covered
 
 The original's animations, its image drawing and the saved high scores are not recorded.
+
+The original acts on the `difficulty` and `switch` actions only when the screen that is leaving has finished fading out (a jQuery fade of 400 ms, then `core.reset`): choosing a difficulty sets it at once but resets the board 400 ms later, and a switch back to the start screen resets the board and sets the difficulty to none 400 ms later. The port does both in the same step (`reset`, which is a button with no fade, is immediate in both). An input or a clock advance inside those 400 ms is handled by the old board in the original, and then wiped by the reset; in the port it meets the new board and survives. Every recorded `difficulty` and `switch` action (16 of them) carries `dt` 1000 in its own input, so the fade is over before the next input and no recording can tell the two apart.

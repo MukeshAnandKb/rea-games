@@ -1,9 +1,10 @@
 // Run with: npm test
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { bundleAll, bundleHtml, leftoverImport } from "../scripts/bundle.mjs";
 
@@ -44,9 +45,19 @@ test("an import the bundler cannot inline is reported", () => {
   assert.equal(leftoverImport(`<script>\nimport("./later.mjs").then(start);\n</script>\n`), undefined);
 });
 
+const tmpDirs = [];
+after(() => {
+  for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+function tmpDir(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tmpDirs.push(dir);
+  return dir;
+}
+
 // A throwaway module next to a throwaway page, so the test does not depend on any game's port.
 function bundleModule(src) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rea-bundle-"));
+  const dir = tmpDir("rea-bundle-");
   fs.writeFileSync(path.join(dir, "x.mjs"), src);
   const htmlPath = path.join(dir, "index.html");
   return () => bundleHtml(`<script type="module">\nimport { A, D } from "./x.mjs";\n</script>\n`, htmlPath);
@@ -119,7 +130,7 @@ test("a regex after => or return holding a quote does not hide an export", () =>
 });
 
 test("bundleAll does not overwrite docs/play when an import cannot be inlined", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rea-bundle-all-"));
+  const dir = tmpDir("rea-bundle-all-");
   fs.mkdirSync(path.join(dir, "games/demo/ports/web"), { recursive: true });
   fs.mkdirSync(path.join(dir, "docs/play"), { recursive: true });
   fs.writeFileSync(
@@ -136,4 +147,40 @@ test("bundleAll does not overwrite docs/play when an import cannot be inlined", 
   const { failed } = bundleAll(dir);
   assert.equal(failed, true);
   assert.equal(fs.readFileSync(existingPlay, "utf8"), "<!-- previous valid page -->\n");
+});
+
+test("a bundled page runs strict, like the module script it came from", () => {
+  const out = bundleModule("export const A = 1;\nexport const D = 2;\n")();
+  assert.match(out, /^\(\(\) => \{\n"use strict";\n/m);
+  const dir = tmpDir("rea-bundle-strict-");
+  fs.writeFileSync(path.join(dir, "m.mjs"), "export function f() { leaked = 5; return typeof leaked; }\n");
+  const htmlPath = path.join(dir, "index.html");
+  const bundled = bundleHtml(`<script type="module">\nimport { f } from "./m.mjs";\nwindow.result = f();\n</script>\n`, htmlPath);
+  const js = bundled.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.throws(() => vm.runInNewContext(js, { window: {} }), /leaked is not defined/);
+});
+
+test("a circular import stops the bundle, naming the cycle", () => {
+  const dir = tmpDir("rea-bundle-cycle-");
+  fs.writeFileSync(path.join(dir, "a.mjs"), 'import { b } from "./b.mjs";\nexport function a() { return b() + 1; }\n');
+  fs.writeFileSync(path.join(dir, "b.mjs"), 'import { a } from "./a.mjs";\nexport function b() { return 1; }\nexport function c() { return a(); }\n');
+  const htmlPath = path.join(dir, "index.html");
+  const src = `<script type="module">\nimport { a } from "./a.mjs";\nwindow.result = a();\n</script>\n`;
+  assert.throws(() => bundleHtml(src, htmlPath), (e) => /circular import/.test(e.message) && e.message.includes("a.mjs") && e.message.includes("b.mjs"));
+  const ok = bundleModule("export const A = 1;\nexport const D = 2;\n")();
+  assert.match(ok, /^return \{ A, D \};$/m);
+});
+
+test("an export line inside a comment or a template is not exported and not changed", () => {
+  const out = bundleModule("/*\nexport const OLD = 1;\n*/\nconst doc = `\nexport const FAKE = 1;\n`;\nexport const A = doc, D = 2;\n")();
+  assert.match(out, /^return \{ A, D \};$/m);
+  assert.match(out, /^export const OLD = 1;$/m);
+  assert.match(out, /^export const FAKE = 1;$/m);
+  assert.match(out, /^const A = doc, D = 2;$/m);
+});
+
+test("a nested template literal does not hide an export from the leftover check", () => {
+  const nested = bundleModule("export const A = `a${`b`}c`, D = 2;\n")();
+  assert.match(nested, /^return \{ A, D \};$/m);
+  assert.throws(bundleModule("const A = `a${`b`}c`; export default 1;\nexport const D = 2;\n"), /export not supported/);
 });

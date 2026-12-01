@@ -16,7 +16,8 @@ function copyRepo() {
     const src = path.join(root, "games", g);
     if (!fs.existsSync(path.join(src, "game.json"))) continue;
     fs.cpSync(path.join(src, "game.json"), path.join(dir, "games", g, "game.json"));
-    fs.cpSync(path.join(src, "ports", "web"), path.join(dir, "games", g, "ports", "web"), { recursive: true });
+    const play = Object.values(JSON.parse(fs.readFileSync(path.join(src, "game.json"), "utf8")).ports ?? {}).find((p) => p.play)?.play;
+    if (play) fs.cpSync(path.join(src, path.dirname(play)), path.join(dir, "games", g, path.dirname(play)), { recursive: true });
   }
   return dir;
 }
@@ -98,6 +99,36 @@ test("bundle --check names stale and missing pages, exits 1 and writes nothing",
     assert.equal(r.stdout, "stale docs/play/2048.html\nstale docs/play/mines.html\nrun: node scripts/bundle.mjs to rebuild\n");
     assert.equal(fs.readFileSync(stale, "utf8"), edited);
     assert.equal(fs.existsSync(path.join(dir, "docs", "play", "2048.html")), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("bundle --check passes with a game that has no web port and no play page", () => {
+  const dir = copyRepo();
+  try {
+    fs.mkdirSync(path.join(dir, "games", "wip"));
+    fs.writeFileSync(path.join(dir, "games", "wip", "game.json"), JSON.stringify({ ports: { godot: { cmd: ["godot"] } } }));
+    const r = check(dir);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(r.stdout, "all play pages up to date\n");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("bundle --check names a play page no game owns, exits 1 and deletes nothing", () => {
+  const dir = copyRepo();
+  try {
+    const ghost = path.join(dir, "docs", "play", "ghost.html");
+    fs.writeFileSync(ghost, "<!-- a removed game -->\n");
+    fs.mkdirSync(path.join(dir, "games", "wip"));
+    fs.writeFileSync(path.join(dir, "games", "wip", "game.json"), JSON.stringify({ ports: { godot: { cmd: ["godot"] } } }));
+    fs.writeFileSync(path.join(dir, "docs", "play", "wip.html"), "<!-- a game that dropped play -->\n");
+    const r = check(dir);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, "orphan docs/play/ghost.html\norphan docs/play/wip.html\nno game builds these pages: delete them\n");
+    assert.equal(fs.existsSync(ghost), true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

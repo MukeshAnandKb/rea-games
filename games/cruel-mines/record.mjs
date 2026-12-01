@@ -8,10 +8,10 @@
 // Inputs come from scripted bots that look only at the previous step's state (labels, flags, the solver's
 // per-cell facts in `hints`, and the game state), so they react to the game. Every number in a trace comes from
 // the original.
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mulberry32 } from "../../lib/rng.mjs";
+import { stageCases } from "../../lib/stage.mjs";
 import { openOriginal, T0 } from "./driver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -180,28 +180,27 @@ export function analyze(trace, inputs) {
   return c;
 }
 
-export async function record({ only, log = () => {} } = {}) {
-  const outDir = path.join(here, "cases");
-  fs.mkdirSync(outDir, { recursive: true });
+export async function record({ only, log = () => {}, dir = here } = {}) {
   const cases = buildCases().filter((c) => !only || only.includes(c.name));
   let frames = 0, inputs = 0;
-  for (const c of cases) {
-    const { tape, shapes, inputs: inp, trace } = await runCase({ seed: c.seed, player: c.make() });
-    fs.writeFileSync(path.join(outDir, `${c.name}.json`), JSON.stringify({ game: "cruel-mines", name: c.name, seed: c.seed, clock0: T0, tape, shapes, inputs: inp, trace }));
-    fs.rmSync(path.join(outDir, `${c.name}.json.gz`), { force: true }); // the packed copy is stale now; never keep both
-    frames += trace.length; inputs += inp.length;
-    const a = analyze(trace, inp);
-    log(`${c.name.padEnd(18)} steps ${String(inp.length).padStart(4)} randoms ${String(tape.length).padStart(5)} layouts ${String(shapes.length).padStart(4)} boards ${a.boards} won ${a.wins} lost ${a.losses} undos ${a.undos} chords ${a.chords} hints ${a.hints} forced guesses ${a.forcedGuesses} outside safe ${a.outsideSafe} asks ${JSON.stringify(a.asks)}`);
-  }
-  // the clock only times the solver: the same case with a clock that jumps 7 ms on every read records the same
-  if (!only || only.includes("win-10x10")) {
-    const c = buildCases().find((k) => k.name === "win-10x10");
-    const a = await runCase({ seed: c.seed, player: c.make() });
-    const b = await runCase({ seed: c.seed, player: c.make(), clockDrift: 7 });
-    const same = JSON.stringify(a) === JSON.stringify(b);
-    log(`clock check (win-10x10 with a clock that moves 7 ms per read): ${same ? "identical" : "DIFFERENT"}`);
-    if (!same) throw new Error("the clock changed the recording");
-  }
+  await stageCases(path.join(dir, "cases"), async (write) => {
+    for (const c of cases) {
+      const { tape, shapes, inputs: inp, trace } = await runCase({ seed: c.seed, player: c.make() });
+      write(`${c.name}.json`, JSON.stringify({ game: "cruel-mines", name: c.name, seed: c.seed, clock0: T0, tape, shapes, inputs: inp, trace }));
+      frames += trace.length; inputs += inp.length;
+      const a = analyze(trace, inp);
+      log(`${c.name.padEnd(18)} steps ${String(inp.length).padStart(4)} randoms ${String(tape.length).padStart(5)} layouts ${String(shapes.length).padStart(4)} boards ${a.boards} won ${a.wins} lost ${a.losses} undos ${a.undos} chords ${a.chords} hints ${a.hints} forced guesses ${a.forcedGuesses} outside safe ${a.outsideSafe} asks ${JSON.stringify(a.asks)}`);
+    }
+    // the clock only times the solver: the same case with a clock that jumps 7 ms on every read records the same
+    if (!only || only.includes("win-10x10")) {
+      const c = buildCases().find((k) => k.name === "win-10x10");
+      const a = await runCase({ seed: c.seed, player: c.make() });
+      const b = await runCase({ seed: c.seed, player: c.make(), clockDrift: 7 });
+      const same = JSON.stringify(a) === JSON.stringify(b);
+      log(`clock check (win-10x10 with a clock that moves 7 ms per read): ${same ? "identical" : "DIFFERENT"}`);
+      if (!same) throw new Error("the clock changed the recording");
+    }
+  }, { partial: !!only });
   return { cases: cases.length, inputs, frames };
 }
 

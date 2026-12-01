@@ -4,16 +4,20 @@ The folder originals/ holds unmodified copies of the open-source games that the 
 They stay under their own licences, and each folder keeps its licence file:
 
   originals/2048          2048, (c) 2014 Gabriele Cirulli, MIT        https://github.com/gabrielecirulli/2048
+                          Its licence file is src/LICENSE.txt, not at the top of the folder.
   originals/dino          t-rex-runner (a copy of Chromium's offline
                           dinosaur game), BSD-3-Clause                https://github.com/wayou/t-rex-runner
+                          Its LICENSE names 牛さん (2022) as the copyright holder; the header of
+                          index.js says "Copyright (c) 2014 The Chromium Authors".
   originals/canvas-bird   Canvas Bird, (c) 2016 Yiotis Kaltsikis, MIT https://github.com/giotiskl/Canvas-Bird
   originals/blocks        javascript-tetris, (c) 2011-2016 Jake Gordon
                           and contributors, MIT                       https://github.com/jakesgordon/javascript-tetris
   originals/bricks        javascript-breakout, (c) 2011-2016 Jake Gordon
                           and contributors, MIT                       https://github.com/jakesgordon/javascript-breakout
                           Its sound/ folder holds SoundManager 2, (c) 2007 Scott Schiller, BSD (sound/license.txt),
-                          and six sound effects from The Freesound Project under CC BY-ND 2.0; their authors are
-                          credited in originals/bricks/LICENSE. The rebuild plays no sound.
+                          and six sound effects from The Freesound Project under CC BY-ND 2.0. originals/bricks/LICENSE
+                          links to Freesound's attribution page for their authors and does not name them.
+                          The rebuild plays no sound.
   originals/paddles       javascript-pong, (c) 2011-2016 Jake Gordon
                           and contributors, MIT                       https://github.com/jakesgordon/javascript-pong
   originals/mines         HTML5-Minesweeper, (c) 2013 Joey van Ommen,

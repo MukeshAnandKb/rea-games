@@ -138,7 +138,7 @@ the board to waiting. Nothing resets the "Highscore" label.
 
 ### Keys, clicks and focus
 
-A key goes to what has focus: `body` at load and after the message closes, `area` (the board) after a game is started
+A key goes to what has focus: `body` at load and after the message closes (when the button had the focus), `area` (the board) after a game is started
 or played again, `ok` while the message is open. A mode choice moves the focus to the board 10 ms later, whatever has
 it then.
 
@@ -157,11 +157,14 @@ Key up, in this order:
 
 1. Space or Enter, the board waiting, "you died" or "you win" open, and the focus not on `ok`: play again (board set
    up, board ready, focus on the board).
-2. Space, Enter or Escape while the message is open: it closes, the focus goes to `body`, and its dialog opens.
+2. Space, Enter or Escape while the message is open: it closes, its dialog opens, and the focus goes to `body` only if the OK
+   button had it (removing a button that has no focus moves nothing: after a mode choice the 10 ms timer has put the focus
+   on the board, and it stays there).
 3. Space or Enter while the welcome dialog still listens and the focus is on `body` (the board swallows key-ups):
    the welcome dialog closes for good, the board is ready, the focus goes to the board.
 
-Clicks: `play` closes the welcome dialog as above; `again` plays again; `ok` closes the message.
+Clicks: `play` closes the welcome dialog as above; `again` plays again; `ok` closes the message (the focus moves to `body`
+only if the OK button had it, as in rule 2).
 
 The direction, the last move and the queue are not reset between games; only the first-key flag and the queue are,
 when a game starts. The last move is "right" at load.
@@ -175,6 +178,11 @@ when a game starts. The last move is "right" at load.
 - Winning keeps the speed: after a Rush win the next game starts at the speed the last one ended on.
 - Enter on the high score message does two things: its key down clicks OK (the message closes, the dialog opens and
   the focus goes to `body`), and its key up then plays again. Space and Escape only close the message.
+- Hiding the page while the high score message is open pauses the dead snake: the page pauses a game whose board is
+  playing, and with the message open the board still is. "Play again" does not clear the pause, so the next game starts
+  paused: the first arrow key starts it but the snake does not move, and arrows do nothing until Space unpauses. The
+  original page does the same. No recording hides the page (see "Not modelled"), so this was checked against the
+  original page by hand only.
 - After a mode is chosen on the welcome dialog, Space and Enter no longer start: the focus is on the board, which
   swallows the key up, and the board ignores keys while waiting. Only the Play button starts.
 - Unpausing with Space turns the snake to "none" unless it was going right, and while a turn is still waiting it also
@@ -224,5 +232,6 @@ cases failed), Enter on the high score message not clicking OK (15 of 21), the f
 ## Not covered
 
 - The food search giving up while free cells are left (20,001 misses in a row): only full boards gave up.
-- The 10 ms focus timer firing while the high score message is open, which would let Space pause a dead snake.
+- The 10 ms focus timer firing while the high score message is open, which would let Space pause a dead snake, and what
+  the message's closing then does to the focus (rule 2 above): no recording chooses a mode while the message is open.
 - Resizing the window, hiding the page, touch and the on-screen pad (see "Not modelled").

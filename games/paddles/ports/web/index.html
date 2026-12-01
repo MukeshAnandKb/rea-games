@@ -110,8 +110,8 @@ import { Paddles, KEY, W, H, WALL, PADDLE_W, PADDLE_H, RADIUS, WIN } from "./pad
 
   // ---- input: keys go straight to the rules, at the moment they happen
   const CODES = { "0": KEY[0], "1": KEY[1], "2": KEY[2], Escape: KEY.esc, q: KEY.q, Q: KEY.q, a: KEY.a, A: KEY.a, p: KEY.p, P: KEY.p, l: KEY.l, L: KEY.l, ArrowUp: KEY.q, ArrowDown: KEY.a };
-  // Ctrl and Cmd shortcuts (print, reset zoom) belong to the browser, not the game
-  const shortcut = (e) => e.ctrlKey || e.metaKey;
+  // Ctrl, Cmd and Alt shortcuts (print, reset zoom, back) belong to the browser, not the game
+  const shortcut = (e) => e.ctrlKey || e.metaKey || e.altKey;
   document.addEventListener("keydown", (e) => {
     const k = CODES[e.key];
     if (k === undefined || shortcut(e)) return;
@@ -122,7 +122,7 @@ import { Paddles, KEY, W, H, WALL, PADDLE_W, PADDLE_H, RADIUS, WIN } from "./pad
     game.keyDown(k);
     if (k === KEY.esc && was && !game.playing) gaveUp = true;
   });
-  // a key let go while Ctrl or Cmd is down still lets go of the paddle, so it never keeps moving on its own
+  // a key let go while Ctrl, Cmd or Alt is down still lets go of the paddle, so it never keeps moving on its own
   document.addEventListener("keyup", (e) => { const k = CODES[e.key]; if (k !== undefined) { if (!shortcut(e)) e.preventDefault(); game.keyUp(k); } });
   for (const b of document.querySelectorAll("#modes button")) b.addEventListener("click", () => { const k = KEY[b.dataset.mode]; game.keyDown(k); game.keyUp(k); b.blur(); });
   // touch: each half owns one pointer, so two players can move both paddles together

@@ -17,6 +17,11 @@ const pages = {
 };
 const CELL = 26;
 
+function seededMath(seed) {
+  let s = seed >>> 0;
+  return Object.create(Math, { random: { value: () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32) } });
+}
+
 function openPage(html) {
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes("createState"));
   const elements = new Map();
@@ -39,14 +44,15 @@ function openPage(html) {
   board.getBoundingClientRect = () => ({ left: 0, top: 0, width: board.width, height: board.height });
   const easy = el("diff-easy");
   easy.dataset.diff = "easy";
-  let interval = null;
+  let interval = null, now = 0;
   vm.runInNewContext(script, {
     document: { getElementById: el, querySelectorAll: (q) => (q === "[data-diff]" ? [easy] : []) },
-    Math,
+    Math: seededMath(1),
+    performance: { now: () => now },
     setInterval: (fn) => { interval = fn; },
   });
   const click = (x, y, button = 0) => board.listeners.mouseup({ button, clientX: x * CELL + 1, clientY: y * CELL + 1 });
-  return { el, click, interval: () => interval(), live: el("live"), easy: () => easy.listeners.click() };
+  return { el, click, wait: (ms) => { now += ms; }, interval: () => interval(), live: el("live"), easy: () => easy.listeners.click() };
 }
 
 for (const [name, read] of Object.entries(pages)) {
@@ -66,12 +72,25 @@ for (const [name, read] of Object.entries(pages)) {
     const [fx, fy] = hidden.find(([x, y]) => { page.click(x, y, 2); return page.live.textContent.endsWith(", 1 flags"); });
     assert.equal(page.live.textContent, "Game on :), 1 flags");
     const writes = page.live.writes;
-    for (let i = 0; i < 30; i++) page.interval();
+    for (let i = 0; i < 30; i++) { page.wait(100); page.interval(); }
     assert.equal(page.el("hud-time").textContent, "3s");
     assert.equal(page.live.writes, writes);
     page.click(fx, fy, 2);
     assert.equal(page.live.textContent, "Game on :), 0 flags");
     for (const [x, y] of hidden) if (!/^(You won|Game over)/.test(page.live.textContent)) page.click(x, y);
     assert.match(page.live.textContent, /^(You won! :D|Game over :\(), 0 flags$/);
+  });
+
+  test(`${name}: the timer shows real time when the interval runs late or in bursts`, () => {
+    const page = openPage(read());
+    page.easy();
+    page.click(15, 10);
+    for (let i = 0; i < 10; i++) { page.wait(100); page.interval(); }
+    assert.equal(page.el("hud-time").textContent, "1s");
+    page.wait(5000);
+    page.interval();
+    assert.equal(page.el("hud-time").textContent, "6s", "a late tick catches up the whole gap");
+    for (let i = 0; i < 5; i++) page.interval();
+    assert.equal(page.el("hud-time").textContent, "6s", "ticks with no time passed add nothing");
   });
 }

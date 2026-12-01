@@ -14,7 +14,7 @@ const pages = {
 };
 
 // Runs the page's game script with the window's keydown listeners kept, and the moves recorded.
-function openPage(html) {
+function openPage(html, store = {}) {
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes("new Game2048"));
   const element = () => ({ style: {}, classList: { toggle() {} }, append() {}, focus() {}, addEventListener() {} });
   const elements = new Map();
@@ -23,7 +23,8 @@ function openPage(html) {
   const window = {};
   const listeners = {};
   vm.runInNewContext(script, {
-    document, window, addEventListener: (type, fn) => (listeners[type] ??= []).push(fn),
+    document, window, localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } },
+    addEventListener: (type, fn) => (listeners[type] ??= []).push(fn),
     score: el("score"), best: el("best"), msgtitle: el("msgtitle"), keep: el("keep"), restart: el("restart"), again: el("again"),
   });
   const moves = [];
@@ -34,7 +35,7 @@ function openPage(html) {
     for (const fn of listeners.keydown ?? []) fn(e);
     return e.defaultPrevented;
   };
-  return { press, moves };
+  return { press, moves, text: (id) => String(el(id).textContent) };
 }
 
 for (const [name, read] of Object.entries(pages)) {
@@ -49,5 +50,18 @@ for (const [name, read] of Object.entries(pages)) {
     // Plain keys still move: up, right, down, left.
     for (const key of ["ArrowUp", "d", "ArrowDown", "a"]) assert.equal(page.press(key), true, key);
     assert.deepEqual(page.moves, [0, 1, 2, 3]);
+  });
+
+  test(`${name} 2048 page takes WASD in upper case too (CapsLock, Shift)`, () => {
+    const page = openPage(read());
+    for (const key of ["W", "D", "S", "A"]) assert.equal(page.press(key, { shiftKey: true }), true, key);
+    assert.deepEqual(page.moves, [0, 1, 2, 3]);
+    assert.equal(page.press("D", { ctrlKey: true }), false, "Ctrl+D is still the browser's");
+  });
+
+  test(`${name} 2048 page ignores a stored best that is not a score`, () => {
+    for (const [stored, shown] of [["12", "12"], ["abc", "0"], ["-5", "0"], ["Infinity", "0"], ["1e999", "0"], ["3.7", "3"], ["", "0"]]) {
+      assert.equal(openPage(read(), { "rea-2048-best": stored }).text("best"), shown, JSON.stringify(stored));
+    }
   });
 }

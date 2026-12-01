@@ -2,3 +2,6 @@ node_modules/
 target/
 *.log
 .DS_Store
+.godot/
+*.gd.uid
+games/*/cases/.record-*

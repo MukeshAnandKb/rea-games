@@ -3,10 +3,10 @@
 // (tape), the inputs fed to it ({dt, click} per rendered frame) and the trace it drew (one draw list per
 // frame, the first one being the frame drawn at load). Inputs come from small scripted players (bots
 // that look only at the draw list, the way a person looks at the screen), so they react to the game.
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mulberry32 } from "../../lib/rng.mjs";
+import { stageCases } from "../../lib/stage.mjs";
 import { openOriginal } from "./driver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -188,20 +188,20 @@ export function buildCases() {
   return cases;
 }
 
-export async function record({ only, log = () => {} } = {}) {
-  const outDir = path.join(here, "cases");
-  fs.mkdirSync(outDir, { recursive: true });
+export async function record({ only, log = () => {}, dir = here } = {}) {
   const cases = buildCases().filter((c) => !only || only.includes(c.name));
   let frames = 0, inputs = 0;
   const total = {};
-  for (const c of cases) {
-    const { tape, inputs: inp, trace } = await runCase({ seed: c.seed, player: c.make() });
-    fs.writeFileSync(path.join(outDir, `${c.name}.json`), JSON.stringify({ game: "canvas-bird", name: c.name, seed: c.seed, tape, inputs: inp, trace }));
-    const a = analyze(trace, tape);
-    for (const k of Object.keys(a)) total[k] = (k === "maxScore" ? Math.max(total[k] ?? 0, a[k]) : (total[k] ?? 0) + a[k]);
-    frames += trace.length; inputs += inp.length;
-    log(`${c.name.padEnd(28)} frames ${String(trace.length).padStart(5)} randoms ${String(tape.length).padStart(3)} ${JSON.stringify(a)}`);
-  }
+  await stageCases(path.join(dir, "cases"), async (write) => {
+    for (const c of cases) {
+      const { tape, inputs: inp, trace } = await runCase({ seed: c.seed, player: c.make() });
+      write(`${c.name}.json`, JSON.stringify({ game: "canvas-bird", name: c.name, seed: c.seed, tape, inputs: inp, trace }));
+      const a = analyze(trace, tape);
+      for (const k of Object.keys(a)) total[k] = (k === "maxScore" ? Math.max(total[k] ?? 0, a[k]) : (total[k] ?? 0) + a[k]);
+      frames += trace.length; inputs += inp.length;
+      log(`${c.name.padEnd(28)} frames ${String(trace.length).padStart(5)} randoms ${String(tape.length).padStart(3)} ${JSON.stringify(a)}`);
+    }
+  }, { partial: !!only });
   return { cases: cases.length, inputs, frames, coverage: total };
 }
 

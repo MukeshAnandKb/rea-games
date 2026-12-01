@@ -19,6 +19,11 @@ const pages = {
 };
 const CELL = 26;
 
+function seededMath(seed) {
+  let s = seed >>> 0;
+  return Object.create(Math, { random: { value: () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32) } });
+}
+
 function openPage(html) {
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes("createState"));
   const calls = [];
@@ -45,7 +50,8 @@ function openPage(html) {
   easy.dataset.diff = "easy";
   vm.runInNewContext(script, {
     document: { getElementById: el, querySelectorAll: (q) => (q === "[data-diff]" ? [easy] : []) },
-    Math,
+    Math: seededMath(1),
+    performance: { now: () => 0 },
     setInterval() {},
   });
   const click = (x, y, button = 0) => board.listeners.mouseup({ button, clientX: x * CELL + 1, clientY: y * CELL + 1 });
@@ -135,19 +141,19 @@ for (const [name, read] of Object.entries(pages)) {
     page.key("Enter");
     assert.match(
       page.live.textContent,
-      new RegExp(`^(Game on :\\), 0 flags, Row ${hidden[1] + 1}, column ${hidden[0] + 1}, (empty|\\d)|Game over :\\(, 0 flags, Row ${hidden[1] + 1}, column ${hidden[0] + 1}, mine)$`),
+      new RegExp(`^Game on :\\), 0 flags, Row ${hidden[1] + 1}, column ${hidden[0] + 1}, (empty|\\d)$`),
+      "with this seed the first hidden tile is safe, so the game goes on",
     );
-    if (/^Game on/.test(page.live.textContent)) {
-      // a second hidden tile, revealed with Space instead of Enter
-      const next = page.findHidden();
-      assert.ok(next);
-      page.moveTo(...next);
-      page.key(" ");
-      assert.match(
-        page.live.textContent,
-        new RegExp(`^(Game on :\\), 0 flags, Row ${next[1] + 1}, column ${next[0] + 1}, (empty|\\d)|Game over :\\(, 0 flags, Row ${next[1] + 1}, column ${next[0] + 1}, mine)$`),
-      );
-    }
+    // a second hidden tile, revealed with Space instead of Enter
+    const next = page.findHidden();
+    assert.ok(next);
+    page.moveTo(...next);
+    page.key(" ");
+    assert.match(
+      page.live.textContent,
+      new RegExp(`^(Game on :\\), 0 flags, Row ${next[1] + 1}, column ${next[0] + 1}, (empty|\\d)|Game over :\\(, 0 flags, Row ${next[1] + 1}, column ${next[0] + 1}, mine)$`),
+    );
+    assert.doesNotMatch(page.live.textContent, /hidden$/, "Space revealed the tile");
   });
 
   test(`${name}: F on a revealed number chords instead of flagging`, () => {

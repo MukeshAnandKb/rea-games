@@ -1,7 +1,7 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mulberry32 } from "../../lib/rng.mjs";
+import { stageCases } from "../../lib/stage.mjs";
 import { openOriginal, T0 } from "./driver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -284,25 +284,22 @@ export function buildCases() {
   return cases;
 }
 
-export async function record({ only, log = () => {} } = {}) {
-  const outDir = path.join(here, "cases");
-  fs.mkdirSync(outDir, { recursive: true });
+export async function record({ only, log = () => {}, dir = here } = {}) {
   const cases = buildCases().filter((c) => !only || only.includes(c.name));
   let frames = 0;
   let inputs = 0;
-  for (const c of cases) {
-    const { tape, inputs: inp, trace } = await runCase({ seed: c.seed, player: c.make() });
-    fs.writeFileSync(
-      path.join(outDir, `${c.name}.json`),
-      JSON.stringify({ game: "mines", name: c.name, seed: c.seed, clock0: T0, tape, inputs: inp, trace })
-    );
-    frames += trace.length;
-    inputs += inp.length;
-    const end = trace[trace.length - 1];
-    log(
-      `${c.name.padEnd(28)} frames ${String(trace.length).padStart(4)} randoms ${String(tape.length).padStart(5)} mines ${String(end.totalMines).padStart(3)} status ${end.status}`
-    );
-  }
+  await stageCases(path.join(dir, "cases"), async (write) => {
+    for (const c of cases) {
+      const { tape, inputs: inp, trace } = await runCase({ seed: c.seed, player: c.make() });
+      write(`${c.name}.json`, JSON.stringify({ game: "mines", name: c.name, seed: c.seed, clock0: T0, tape, inputs: inp, trace }));
+      frames += trace.length;
+      inputs += inp.length;
+      const end = trace[trace.length - 1];
+      log(
+        `${c.name.padEnd(28)} frames ${String(trace.length).padStart(4)} randoms ${String(tape.length).padStart(5)} mines ${String(end.totalMines).padStart(3)} status ${end.status}`
+      );
+    }
+  }, { partial: !!only });
   return { cases: cases.length, inputs, frames };
 }
 

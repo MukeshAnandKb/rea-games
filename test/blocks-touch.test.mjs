@@ -50,7 +50,7 @@ function openPage(html) {
   const document = { getElementById: el, querySelectorAll: (q) => (q === "#pad button" ? pad : []), addEventListener() {} };
   const sandbox = {
     document,
-    window: {},
+    window: { addEventListener() {} },
     Math,
     localStorage: { getItem: () => null, setItem() {} },
     performance: { now: () => 0 },
@@ -108,6 +108,20 @@ for (const [name, read] of Object.entries(pages)) {
       assert.equal(page.presses().length, 2, `no press after ${release}`);
     });
   }
+
+  test(`${name}: a second finger on a pad button leaves no repeat running once both are lifted (A3-tests-8)`, () => {
+    const page = openPage(read());
+    const left = page.button("left");
+    left.listeners.pointerdown[0](down);
+    left.listeners.pointerdown[0](down);
+    assert.equal(page.timers(), 1, "one repeat for the button, not one per finger");
+    for (const fn of left.listeners.pointerup) fn({});
+    assert.equal(page.timers(), 0);
+    for (const fn of left.listeners.pointerup) fn({});
+    const before = page.presses().length;
+    page.fire();
+    assert.equal(page.presses().length, before, "no press after both fingers are up");
+  });
 
   test(`${name}: the rotate button presses once and never repeats`, () => {
     const page = openPage(read());

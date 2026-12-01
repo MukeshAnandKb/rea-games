@@ -23,7 +23,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		KEY_DOWN, KEY_S: dir = 2
 		KEY_LEFT, KEY_A: dir = 3
 		KEY_R: game.restart()
-		KEY_K: game.keep_playing()
+		KEY_K:
+			if game.terminated() and not game.over:
+				game.keep_playing()
 	if dir >= 0:
 		game.move(dir)
 	queue_redraw()

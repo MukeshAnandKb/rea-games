@@ -37,6 +37,38 @@ test("says to set PLAYWRIGHT_PATH when no place has Playwright", () => {
   assert.throws(() => loadPlaywright([path.join(os.tmpdir(), "rea-games-no-playwright")]), /playwright not found; set PLAYWRIGHT_PATH/);
 });
 
+test("a Playwright install that is found but fails to load is reported with its path and reason, not as missing", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rea-games-playwright-"));
+  try {
+    const broken = path.join(dir, "broken");
+    fs.mkdirSync(broken);
+    fs.writeFileSync(path.join(broken, "index.js"), "throw new Error('Cannot read the browsers');\n");
+    const half = path.join(dir, "half");
+    fs.mkdirSync(half);
+    fs.writeFileSync(path.join(half, "index.js"), "require('rea-games-no-such-dependency');\n");
+    assert.throws(() => loadPlaywright([path.join(dir, "missing"), broken]), (e) => e.message.includes(broken) && /Cannot read the browsers/.test(e.message) && !/not found/.test(e.message));
+    assert.throws(() => loadPlaywright([half]), (e) => e.message.includes(half) && /rea-games-no-such-dependency/.test(e.message) && !/not found/.test(e.message));
+    const pw = path.join(dir, "playwright");
+    fs.mkdirSync(pw);
+    fs.writeFileSync(path.join(pw, "index.js"), "module.exports = { chromium: 'fake' };\n");
+    assert.equal(loadPlaywright([broken, pw]).chromium, "fake");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const scripts = fs.readdirSync(path.join(root, "scripts")).filter((f) => /^demo-.*\.mjs$/.test(f)).map((f) => path.join("scripts", f));
+
+test("every demo script loads Playwright through lib/playwright.mjs", () => {
+  assert.ok(scripts.length > 0);
+  for (const f of scripts) {
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    assert.match(src, /from "\.\.\/lib\/playwright\.mjs"/, f);
+    assert.doesNotMatch(src, /require\(\s*["']playwright["']\s*\)/, f);
+    assert.doesNotMatch(src, /PLAYWRIGHT_PATH/, `${f} has its own lookup`);
+  }
+});
+
 test("every browser driver loads Playwright through lib/playwright.mjs", () => {
   assert.ok(drivers.includes(path.join("games", "dino", "driver.mjs")));
   for (const f of drivers) {

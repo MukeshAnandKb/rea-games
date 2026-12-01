@@ -17,8 +17,13 @@ const pages = {
 };
 const CELL = 26;
 
+function seededMath(seed) {
+  let s = seed >>> 0;
+  return Object.create(Math, { random: { value: () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32) } });
+}
+
 function openPage(html, { startInFlagMode = false } = {}) {
-  let tick;
+  let tick, now = 0;
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes("createState"));
   const elements = new Map();
   const el = (id) => {
@@ -40,7 +45,8 @@ function openPage(html, { startInFlagMode = false } = {}) {
   easy.dataset.diff = "easy";
   vm.runInNewContext(script, {
     document: { getElementById: el, querySelectorAll: (q) => (q === "[data-diff]" ? [easy] : []) },
-    Math,
+    Math: seededMath(1),
+    performance: { now: () => now },
     setInterval(fn) { tick = fn; },
   });
   const click = (x, y, button = 0) => board.listeners.mouseup({ button, clientX: x * CELL + 1, clientY: y * CELL + 1 });
@@ -54,7 +60,7 @@ function openPage(html, { startInFlagMode = false } = {}) {
     click(...at, 2);
     if (el("hud-flags").textContent === "1") { hidden = at; click(...at, 2); }
   }
-  return { el, click, hidden, tick, flags: () => el("hud-flags").textContent, flagButton: el("btn-flag") };
+  return { el, click, hidden, tick: () => { now += 100; tick(); }, flags: () => el("hud-flags").textContent, flagButton: el("btn-flag") };
 }
 
 for (const [name, read] of Object.entries(pages)) {

@@ -94,16 +94,19 @@ Keys are sent as `KeyboardEvent` with `keyCode` 32 / 40 / 13. Mouse, touch, focu
 
 `scheduleNextUpdate` only checks `updatePending`, and `update()` clears `updatePending` first. Before the first key the
 page already runs a "waiting for input" chain. The first keydown calls `update()` **directly**, which starts a second
-chain. From then on **two `update()` calls run per frame**: the first with the frame's `deltaTime`, the second with `0`
-(same `now`). Consequences, all visible in the recording:
+chain. From then on, until the first crash, **two `update()` calls run per frame**: the first with the frame's `deltaTime`,
+the second with `0` (same `now`). Consequences, all visible in the recording:
 
 * `currentSpeed` rises by 0.001 **twice per frame** (0.002/frame, plus one more in the frame of the first key). It takes
-  about 3,500 frames, not 7,000, to get from 6 to 13.
-* `rafPending` is 2 while playing.
-* `stop()` (game over) cancels only `raqId`, the last id handed out. The other chain's callback is still pending; it
-  runs once in the next frame (setting `this.time = now`, which is what the 750 ms restart check measures from) and ends.
-* `restart()` calls `update()` directly, which starts a new chain. If the old chain's callback is still pending (restart
-  in the frame right after a crash) there are again two chains.
+  about 3,500 frames, not 7,000, to get from 6 to 13 in the first run (after a restart it is 0.001 per frame, see below).
+* `rafPending` is 2 while playing, until the first crash.
+* `stop()` (game over) cancels only `raqId`, the last id handed out, and that id always belongs to the other chain: its
+  callback is either still to run in this frame (it is skipped) or was just scheduled by the frame's first `update()`
+  (it is removed). Neither chain schedules again, so a crash ends both and **nothing is pending afterwards**:
+  `rafPending` is 0 after all 44 recorded crashes. No callback runs in the next frame.
+* `restart()` runs only when `raqId` is 0 and calls `update()` directly, which starts **one** new chain; there is no old
+  callback left to make a second one, not even in the frame right after a crash. After a restart `rafPending` is 1 (all
+  43 recorded restarts) and `currentSpeed` rises by 0.001 per frame, not 0.002.
 
 The port keeps a queue of ids with the same cancel rule instead of simplifying this away.
 
@@ -163,7 +166,7 @@ keeps counting. On the end event `startGame()` sets `runningTime = 0`, `playingI
 `restart()` runs only if `raqId == 0`: `playCount++`, `runningTime = 0`, `playing = true`, `crashed = false`, `distanceRan = 0`,
 `currentSpeed = 6`, `time = now`, obstacles emptied (**`obstacleHistory` is kept**), `tRex.reset()`, direct `update()`.
 Restart is reached by Enter key up at any time after the crash, or by jump key up when `now - time >= 750`.
-`time` is set again by the leftover chain one frame after the crash, so in practice the check is "750 ms since the frame after the crash".
+`time` is set by `gameOver()` and nothing sets it again before the restart (no callback runs after a crash), so the check is "750 ms since the crash frame".
 Recordings press the jump key up every frame from 38 frames on (`restart: "mash"`) to hit this boundary.
 After the first restart `paused` stays true (only `play()` clears it) and `activated` stays true, so there is no second intro.
 
@@ -202,10 +205,11 @@ too late (crashed into in the recording).
 
 Oddities of the original that the port keeps. Each is described in full in the subsection named in parentheses.
 
-* The first keydown starts a second update chain: from then on two `update()` calls run per frame, so `currentSpeed`
-  rises by 0.002 per frame and `rafPending` is 2 while playing (Time and the update chains).
-* `stop()` cancels only `raqId`; the other chain's callback runs once in the next frame and sets `time`, so the 750 ms
-  restart check is "750 ms since the frame after the crash" (Time and the update chains, Game over and restart).
+* The first keydown starts a second update chain: from then on, until the first crash, two `update()` calls run per frame,
+  so `currentSpeed` rises by 0.002 per frame and `rafPending` is 2 while playing (Time and the update chains).
+* A crash ends both chains (`stop()` cancels the id of the other chain's callback), so nothing runs in the next frame, and
+  the 750 ms restart check is "750 ms since the crash frame". A restart starts one chain: after it `currentSpeed` rises by
+  0.001 per frame and `rafPending` is 1 (Time and the update chains, Game over and restart).
 * Before the first landing `activated` is false, so the first jump does not count; during the intro the horizon gets
   `0` but the distance still grows (Order of one `update()`).
 * Landing from a speed drop leaves the dino ducking; a crashed, ducking dino gets `xPos++`; the dino's `xPos` starts at
@@ -224,7 +228,7 @@ Oddities of the original that the port keeps. Each is described in full in the s
 | Rendering, sprites, canvas | nothing reads pixels; `draw()` calls only write |
 | Clouds, ground bumps, moon, stars | use only the visual stream; no gameplay field reads them |
 | Night mode (`invert`, `invertTimer`) | toggles a CSS class and a flag read by `NightMode`; the distance, speed and obstacles never depend on it |
-| Tail blink (`blinkCount`) | visual stream; **one assumption**: the waiting loop is alive at the first key, i.e. fewer than 3 blinks happened. `record.mjs` checks `blinkCount < 3` at the first key and throws otherwise. The port assumes it. (A player who waits ~20 s before the first key could behave differently; not covered.) |
+| Tail blink (`blinkCount`) | visual stream; **one assumption**: the waiting loop is alive at the first key, i.e. fewer than 3 blinks happened. `record.mjs` checks `blinkCount < 3` at the first key and throws otherwise. The port assumes it. The original's waiting loop stops after 3 blinks (`MAX_BLINK_COUNT`); each blink delay is `ceil(random * 7000)` ms from the visual stream, which is not on the tape, so that happens anywhere from a few seconds to 21 s of waiting. A first key after that finds the loop stopped and `update()` sees the whole wait as `deltaTime`; the port's loop never stops, so its first update sees one frame. Not covered. |
 | Sound, vibration | stub / not a browser feature here |
 | High score persistence | the original does not persist it; `highestScore` (in-session) is in the trace |
 | Distance meter animation (flash at every 100) | draws only |
@@ -264,10 +268,10 @@ Restart by Enter, by Space (down+up) and by pressing the jump key up every frame
 
 * Every number matches bit for bit, with exact comparison. Nothing is loosened.
 * Not covered by any recording: a crash into a pterodactyl while speed-dropping, any `paused`/focus/blur path, touch/mouse input,
-  widths other than 600, a first key after 3 blinks (> ~20 s of waiting), a restart in the very next frame after a crash (the earliest recorded restart is 3 frames after).
+  widths other than 600, a first key after the waiting loop has stopped (3 blinks: a few seconds to 21 s of waiting, depending on the blink delays, which are not on the tape), a restart in the very next frame after a crash (the earliest recorded restart is 3 frames after).
 * Obstacle types: all 3 types, sizes 1-3 for both cacti, all 3 pterodactyl heights were created; crashes into each cactus type and size,
   but **only 1 crash into a pterodactyl at y 75 and 4 at y 50, 2 at y 100**, the player had to be wrong on purpose.
-* Speed cap reached in 3 cases (`maxSpeed 13.0009999...`); score above 1000 in 2 (the highest is 1312). The cap needs about 3,500 frames without crashing, so long runs are rare in the set.
+* Speed cap reached in 3 cases (`maxSpeed 13.0009999...`); score above 1000 in 2 (the highest is 1312). The cap needs about 3,500 frames without crashing in the first run (about 7,000 after a restart), so long runs are rare in the set.
 * The 750 ms restart boundary is hit by the "mash" players, not tested at exact equality with a hand-built case.
 * The playable page (`ports/web/index.html`) is not verified against the recording; it uses the verified `dino.mjs` and own drawn art, steps the
   rules at a fixed 60 Hz from the real frame times, and dispatches the intro end after 400 ms of game time. Its input is the keyboard or a pointer

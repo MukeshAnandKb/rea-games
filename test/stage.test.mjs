@@ -1,0 +1,153 @@
+// Run with: npm test
+// lib/stage.mjs: a recording replaces the cases folder as a whole or not at all.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import zlib from "node:zlib";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { stageCases, sweepStages } from "../lib/stage.mjs";
+
+const stageUrl = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "lib", "stage.mjs")).href;
+
+function tempCases(files = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rea-games-stage-"));
+  const cd = path.join(root, "cases");
+  fs.mkdirSync(cd);
+  for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(cd, f), f.endsWith(".gz") ? zlib.gzipSync(text) : text);
+  return { root, cd, list: () => fs.readdirSync(cd).sort(), read: (f) => fs.readFileSync(path.join(cd, f), "utf8") };
+}
+const done = (t) => fs.rmSync(t.root, { recursive: true, force: true });
+
+test("a full recording replaces every old case, packed or not, and leaves no stage folder", async () => {
+  const t = tempCases({ "a.json.gz": "old a", "b.json": "old b", "dropped.json": "gone", "dropped-too.json.gz": "gone" });
+  try {
+    const out = await stageCases(t.cd, async (write) => { write("a.json", "new a"); write("b.json", "new b"); return 7; });
+    assert.equal(out, 7);
+    assert.deepEqual(t.list(), ["a.json", "b.json"]);
+    assert.equal(t.read("a.json"), "new a");
+  } finally { done(t); }
+});
+
+test("a recording that throws part way leaves the old cases untouched and no stage folder", async () => {
+  const t = tempCases({ "a.json.gz": "old a", "b.json.gz": "old b" });
+  try {
+    await assert.rejects(stageCases(t.cd, async (write) => { write("a.json", "new a"); throw new Error("case 2 broke"); }), /case 2 broke/);
+    assert.deepEqual(t.list(), ["a.json.gz", "b.json.gz"]);
+  } finally { done(t); }
+});
+
+test("a recording of no case does not wipe the folder", async () => {
+  const t = tempCases({ "a.json.gz": "old a" });
+  try {
+    await assert.rejects(stageCases(t.cd, async () => {}), /nothing was recorded/);
+    assert.deepEqual(t.list(), ["a.json.gz"]);
+    await stageCases(t.cd, async () => {}, { partial: true });
+    assert.deepEqual(t.list(), ["a.json.gz"]);
+  } finally { done(t); }
+});
+
+test("a partial recording replaces only the cases it wrote, including their packed copies", async () => {
+  const t = tempCases({ "a.json.gz": "old a", "b.json": "old b", "c.json.gz": "old c" });
+  try {
+    await stageCases(t.cd, async (write) => { write("a.json", "new a"); write("b.json", "new b"); }, { partial: true });
+    assert.deepEqual(t.list(), ["a.json", "b.json", "c.json.gz"]);
+    assert.equal(t.read("b.json"), "new b");
+  } finally { done(t); }
+});
+
+test("only case file names inside the folder are accepted", async () => {
+  const t = tempCases({ "a.json": "old a" });
+  try {
+    for (const bad of ["../x.json", "sub/x.json", "x.txt", "x.json.gz"]) {
+      await assert.rejects(stageCases(t.cd, async (write) => { write(bad, "x"); }), /not a case file name/, bad);
+    }
+    assert.deepEqual(t.list(), ["a.json"]);
+  } finally { done(t); }
+});
+
+test("a swap that fails part way puts the old cases back and keeps the new recording", async () => {
+  const t = tempCases({ "a.json.gz": "old a", "b.json.gz": "old b", "stale.json": "old stale" });
+  const real = fs.renameSync;
+  let intoCases = 0;
+  fs.renameSync = (from, to) => {
+    if (path.dirname(to) === t.cd && ++intoCases === 2) throw Object.assign(new Error("EBUSY: file is locked"), { code: "EBUSY" });
+    return real(from, to);
+  };
+  try {
+    await assert.rejects(
+      stageCases(t.cd, async (write) => { write("a.json", "new a"); write("b.json", "new b"); }),
+      (e) => /EBUSY/.test(e.message) && /kept in .*\.record-/.test(e.message),
+    );
+    fs.renameSync = real;
+    assert.deepEqual(t.list().filter((f) => !f.startsWith(".")), ["a.json.gz", "b.json.gz", "stale.json"]);
+    const [stage] = t.list().filter((f) => f.startsWith(".record-"));
+    assert.deepEqual(fs.readdirSync(path.join(t.cd, stage)).filter((f) => f.endsWith(".json")).sort(), ["a.json", "b.json"]);
+    assert.equal(fs.readFileSync(path.join(t.cd, stage, "b.json"), "utf8"), "new b");
+    assert.equal(zlib.gunzipSync(fs.readFileSync(path.join(t.cd, "a.json.gz"))).toString(), "old a");
+  } finally { fs.renameSync = real; done(t); }
+});
+
+function child(cd, body) {
+  const code = `import { stageCases } from ${JSON.stringify(stageUrl)}; import fs from "node:fs"; const cd = ${JSON.stringify(cd)}; ${body}`;
+  return spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8" });
+}
+
+test("a recording killed while it records leaves the old cases, and the next recording sweeps its stage", async () => {
+  const t = tempCases({ "a.json.gz": "old a", "b.json.gz": "old b" });
+  try {
+    const r = child(t.cd, `await stageCases(cd, async (write) => { write("a.json", "new a"); process.kill(process.pid, "SIGKILL"); });`);
+    assert.equal(r.signal, "SIGKILL");
+    assert.deepEqual(t.list().filter((f) => !f.startsWith(".")), ["a.json.gz", "b.json.gz"]);
+    assert.equal(t.list().filter((f) => f.startsWith(".record-")).length, 1);
+    await stageCases(t.cd, async (write) => { write("a.json", "n a"); write("b.json", "n b"); });
+    assert.deepEqual(t.list(), ["a.json", "b.json"]);
+  } finally { done(t); }
+});
+
+test("a recording killed in the middle of the swap is undone by the next one", async () => {
+  const t = tempCases({ "a.json.gz": "old a", "b.json.gz": "old b", "c.json": "old c" });
+  try {
+    const r = child(t.cd, `
+      const real = fs.renameSync; let n = 0;
+      fs.renameSync = (a, b) => { real(a, b); if (++n === 4) process.kill(process.pid, "SIGKILL"); };
+      await stageCases(cd, async (write) => { write("a.json", "new a"); write("b.json", "new b"); });`);
+    assert.equal(r.signal, "SIGKILL");
+    const mixed = t.list().filter((f) => !f.startsWith("."));
+    assert.notDeepEqual(mixed, ["a.json.gz", "b.json.gz", "c.json"]);
+    sweepStages(t.cd);
+    assert.deepEqual(t.list(), ["a.json.gz", "b.json.gz", "c.json"]);
+    assert.equal(zlib.gunzipSync(fs.readFileSync(path.join(t.cd, "b.json.gz"))).toString(), "old b");
+    assert.equal(t.read("c.json"), "old c");
+  } finally { done(t); }
+});
+
+test("a killed recording that had finished its swap is only cleaned up, never undone", async () => {
+  const t = tempCases({ "a.json.gz": "old a" });
+  try {
+    const r = child(t.cd, `
+      const real = fs.rmSync;
+      fs.rmSync = (p, o) => { if (String(p).includes(".record-")) process.kill(process.pid, "SIGKILL"); return real(p, o); };
+      await stageCases(cd, async (write) => { write("a.json", "new a"); });`);
+    assert.equal(r.signal, "SIGKILL");
+    assert.deepEqual(t.list().filter((f) => !f.startsWith(".")), ["a.json"]);
+    sweepStages(t.cd);
+    assert.deepEqual(t.list(), ["a.json"]);
+    assert.equal(t.read("a.json"), "new a");
+  } finally { done(t); }
+});
+
+test("a stage of a recording that is still running is not swept", async () => {
+  const t = tempCases({ "a.json": "old a" });
+  try {
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid ?? 0;
+    fs.mkdirSync(path.join(t.cd, ".record-live"));
+    fs.writeFileSync(path.join(t.cd, ".record-live", ".pid"), String(process.pid));
+    fs.mkdirSync(path.join(t.cd, ".record-dead"));
+    fs.writeFileSync(path.join(t.cd, ".record-dead", ".pid"), String(dead));
+    await stageCases(t.cd, async (write) => { write("a.json", "new a"); });
+    assert.deepEqual(t.list(), [".record-live", "a.json"]);
+  } finally { done(t); }
+});

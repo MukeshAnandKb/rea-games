@@ -159,3 +159,30 @@ test("record removes stale packed .json.gz copies after a successful run so load
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("record that fails while moving the new cases in keeps the old cases and the new recording", async () => {
+  const root = tempRoot();
+  const real = fs.renameSync;
+  try {
+    const cd = path.join(root, "cases");
+    fs.mkdirSync(cd, { recursive: true });
+    fs.writeFileSync(path.join(cd, "a.json.gz"), zlib.gzipSync(JSON.stringify(makeCase("a", 1))));
+    fs.writeFileSync(path.join(cd, "b.json.gz"), zlib.gzipSync(JSON.stringify(makeCase("b", 1))));
+    fs.renameSync = (from, to) => {
+      if (path.basename(to) === "b.json" && path.dirname(to) === cd) throw new Error("EBUSY: b.json is locked");
+      return real(from, to);
+    };
+    await assert.rejects(
+      () => dinoRecord.record({ dir: root, specs: [{ name: "a" }, { name: "b" }], run: async (spec) => makeCase(spec.name, 2) }),
+      /EBUSY/,
+    );
+    fs.renameSync = real;
+    assert.deepEqual(fs.readdirSync(cd).filter((f) => !f.startsWith(".")).sort(), ["a.json.gz", "b.json.gz"]);
+    const [stage] = fs.readdirSync(cd).filter((f) => f.startsWith(".record-"));
+    assert.deepEqual(fs.readdirSync(path.join(cd, stage)).filter((f) => f.endsWith(".json")).sort(), ["a.json", "b.json"]);
+    assert.equal(dinoRecord.loadCases(root).length, 2);
+  } finally {
+    fs.renameSync = real;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

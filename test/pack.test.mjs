@@ -5,7 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { formatSize, loadCases, loadGame, packCases, packLine } from "../lib/verify.mjs";
+import { caseFiles, formatSize, loadCases, loadGame, packCases, packLine } from "../lib/verify.mjs";
+import zlib from "node:zlib";
+
+const env = { ...process.env, NO_COLOR: "1" };
+delete env.FORCE_COLOR;
 
 // Every shipped game has packed cases, so both sides of pack/load need a test of their own.
 function caseText(n) {
@@ -119,7 +123,7 @@ test("pack all continues when a game has no cases and exits 1", () => {
   const root = tempRoot();
   try {
     makeGame(root, "aaa", {});
-    makeGame(root, "zzz", { a: caseText(10) });
+    makeGame(root, "zzz", { "a.json": caseText(10) });
     // Remove cases folder from aaa
     fs.rmSync(path.join(root, "games", "aaa", "cases"), { recursive: true, force: true });
 
@@ -131,11 +135,91 @@ test("pack all continues when a game has no cases and exits 1", () => {
 
     const run = spawnSync(process.execPath, [path.join(root, "bin", "rea-games.mjs"), "pack", "all"], {
       encoding: "utf8",
+      env,
     });
     assert.equal(run.status, 1);
     const lines = (run.stdout + run.stderr).split("\n").filter(Boolean);
     assert.ok(lines.some((l) => l.includes("aaa has no cases yet; run: rea-games record aaa")));
-    assert.ok(lines.some((l) => l.startsWith("zzz:")));
+    assert.ok(lines.some((l) => /^zzz: [\d.]+ KB -> [\d.]+ KB \(1 case packed\)$/.test(l)), lines.join("\n"));
+    assert.deepEqual(fs.readdirSync(path.join(root, "games", "zzz", "cases")), ["a.json.gz"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a case stored both as .json and .json.gz is an error that names it, not two cases", () => {
+  const root = tempRoot();
+  try {
+    const dir = makeGame(root, "twice", { "a.json": caseText(20), "b.json": caseText(20) });
+    fs.writeFileSync(path.join(dir, "cases", "a.json.gz"), zlib.gzipSync(caseText(30)));
+    const expected = 'games/twice/cases holds a.json twice (a.json and a.json.gz); delete the stale copy ("rea-games pack twice" does it when they are identical) or run: rea-games record twice';
+    assert.throws(() => caseFiles(dir), { message: expected });
+    assert.throws(() => loadCases(dir), { message: expected });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("names that start with a dot, such as a recorder's staging folder, are not cases", () => {
+  const root = tempRoot();
+  try {
+    const dir = makeGame(root, "staged", { "a.json": caseText(20), ".hidden.json": caseText(20) });
+    const stage = path.join(dir, "cases", ".record-abc123");
+    fs.mkdirSync(stage);
+    fs.writeFileSync(path.join(stage, "a.json"), caseText(40));
+    fs.writeFileSync(path.join(dir, "cases", "notes.txt"), "not a case");
+    assert.deepEqual(caseFiles(dir), ["a.json"]);
+    assert.deepEqual(loadCases(dir).map((c) => c.file), ["a.json"]);
+    assert.equal(packCases(root, "staged").packed, 1);
+    assert.deepEqual(fs.readdirSync(path.join(dir, "cases")).sort(), [".hidden.json", ".record-abc123", "a.json.gz", "notes.txt"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("pack finishes a pack that was interrupted between the gzip and the delete", () => {
+  const root = tempRoot();
+  try {
+    const a = caseText(40), b = caseText(50);
+    const dir = makeGame(root, "half", { "a.json": a, "b.json": b });
+    const cd = path.join(dir, "cases");
+    fs.writeFileSync(path.join(cd, "a.json.gz"), zlib.gzipSync(a, { level: 9 }));
+    assert.throws(() => loadCases(dir), /holds a\.json twice/);
+
+    const r = packCases(root, "half");
+    assert.equal(r.repaired, 1);
+    assert.equal(r.packed, 1);
+    assert.deepEqual(fs.readdirSync(cd).sort(), ["a.json.gz", "b.json.gz"]);
+    assert.deepEqual(loadCases(dir).map((c) => c.raw), [a, b]);
+    assert.match(packLine("half", r), /\(1 case packed, 1 already packed\); removed 1 leftover \.json that matched its \.json\.gz$/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("pack changes nothing when a .json and its .json.gz are not the same case", () => {
+  const root = tempRoot();
+  try {
+    const dir = makeGame(root, "differ", { "a.json": caseText(40), "b.json": caseText(50), "c.json": caseText(60) });
+    const cd = path.join(dir, "cases");
+    fs.writeFileSync(path.join(cd, "b.json.gz"), zlib.gzipSync(caseText(70)));
+    const before = fs.readdirSync(cd).sort().map((f) => [f, fs.readFileSync(path.join(cd, f))]);
+    assert.throws(() => packCases(root, "differ"), /games\/differ\/cases holds b\.json twice/);
+    assert.deepEqual(fs.readdirSync(cd).sort().map((f) => [f, fs.readFileSync(path.join(cd, f))]), before);
+
+    fs.writeFileSync(path.join(cd, "b.json.gz"), "cut off in the middle of a write");
+    assert.throws(() => packCases(root, "differ"), /holds b\.json twice/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a pack leaves no temporary file behind", () => {
+  const root = tempRoot();
+  try {
+    const dir = makeGame(root, "clean", { "a.json": caseText(20), "b.json": caseText(20) });
+    packCases(root, "clean");
+    assert.deepEqual(fs.readdirSync(path.join(dir, "cases")).sort(), ["a.json.gz", "b.json.gz"]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -5,6 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { verifyGames, summaryLines, crashReason, loadGame } from "../lib/verify.mjs";
 
+// Ports are Node children that inherit this process's colour settings; a coloured stack is not what these tests are about.
+delete process.env.FORCE_COLOR;
+process.env.NO_COLOR = "1";
+
 // A port that answers every case with the recorded trace.
 const ECHO_PORT = `let s = "";
 process.stdin.on("data", (d) => (s += d));
@@ -421,10 +425,10 @@ test("verify names where the trace differs and how many random numbers a port us
     for (const [name, code] of Object.entries(ports)) fs.writeFileSync(path.join(root, "games", name, "answer.mjs"), code);
     const results = verifyGames(root, Object.keys(ports), null, quiet);
     assert.deepEqual(results.map((r) => [r.name, r.passed, r.failures]), [
-      ["trace", 0, [{ file: "one.json", problem: "trace differs at [1].s: 1 != 7" }]],
+      ["trace", 0, [{ file: "one.json", problem: "trace differs at trace[1].s: 1 != 7" }]],
       ["tape", 0, [{ file: "one.json", problem: "used 0 of the 1 recorded random numbers" }]],
       // A differing trace is reported first: the random-number count is only checked on an identical trace.
-      ["both", 0, [{ file: "one.json", problem: "trace differs at [0].s: 0 != 5" }]],
+      ["both", 0, [{ file: "one.json", problem: "trace differs at trace[0].s: 0 != 5" }]],
     ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -452,6 +456,125 @@ test("a port may print its result as pretty-printed JSON, after a banner or not 
       ["notjson", 0, "port printed something that is not JSON"],
     ]);
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("crashReason ignores colour codes, so FORCE_COLOR does not hide the error", () => {
+  const grey = (l) => `\u001b[90m${l}\u001b[39m`;
+  const coloured = `[eval]:1\nthrow new Error('boom')\n^\n\nError: boom\n${grey("    at [eval]:1:7")}\n${grey("    at runScriptInThisContext (node:internal/vm:209:10)")}\n\nNode.js v22.23.5\n`;
+  assert.equal(crashReason(coloured), "Error: boom | at [eval]:1:7");
+  const red = `\u001b[31mError: boom\u001b[39m\n${grey("    at main (runner.mjs:1:1)")}\n`;
+  assert.equal(crashReason(red), "Error: boom | at main (runner.mjs:1:1)");
+});
+
+test("a trace that differs in an early frame is named before a length mismatch, with its trace path", () => {
+  const short = portThat("(out) => { out.trace.pop(); out.trace[0].s = 9; }");
+  const root = makeRoot({ a: { web: { cmd: ["node", "answer.mjs"] } } });
+  try {
+    fs.writeFileSync(path.join(root, "games", "a", "answer.mjs"), short);
+    const [r] = verifyGames(root, ["a"], null, quiet);
+    assert.deepEqual(r.failures, [{ file: "one.json", problem: "trace differs at trace[0].s: 0 != 9" }]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a case of the wrong shape is named and the other cases still run", () => {
+  const root = makeRoot({ a: { web: {} } });
+  const cases = path.join(root, "games", "a", "cases");
+  const good = fs.readFileSync(path.join(cases, "one.json"), "utf8");
+  const wrong = { "a-null.json": "null", "b-notape.json": '{"inputs":[],"trace":[]}', "c-array.json": "[]", "d-inputs.json": '{"inputs":{},"tape":[],"trace":[]}', "e-trace.json": '{"inputs":[],"tape":[],"trace":null}' };
+  for (const [f, raw] of Object.entries(wrong)) fs.writeFileSync(path.join(cases, f), raw);
+  fs.writeFileSync(path.join(cases, "z-last.json"), good);
+  try {
+    const lines = [];
+    const [r] = verifyGames(root, ["a"], null, (l) => lines.push(l));
+    assert.equal(r.error, undefined);
+    assert.deepEqual([r.cases, r.passed], [7, 2]);
+    assert.deepEqual(r.failures.map((f) => f.file), Object.keys(wrong));
+    for (const f of r.failures) assert.match(f.problem, /^cannot read the case \(/, f.file);
+    assert.match(r.failures[1].problem, /no "tape" array/);
+    assert.ok(lines.includes("  ok   z-last.json  (2 inputs)"), lines.join("\n"));
+    assert.ok(lines.some((l) => l.startsWith("  => 2/7 cases identical")), lines.join("\n"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const alive = (pid) => {
+  try {
+    return fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1][0] !== "Z";
+  } catch {
+    try { process.kill(pid, 0); return process.platform !== "linux"; } catch { return false; }
+  }
+};
+// SIGKILL is delivered a moment after kill() returns, so the helper gets a short, bounded time to be gone.
+const gone = (pid) => {
+  for (let i = 0; i < 100 && alive(pid); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  return !alive(pid);
+};
+const posix = { skip: process.platform === "win32" && "needs process groups" };
+
+test("a port that ignores SIGTERM is stopped at the time limit, not when it feels like exiting", posix, () => {
+  const stubborn = 'process.on("SIGTERM", () => {}); setTimeout(() => process.exit(0), 6000); setInterval(() => {}, 1000);';
+  const root = makeRoot({ a: { web: { cmd: ["node", "-e", stubborn] } } });
+  try {
+    const t0 = Date.now();
+    const [r] = verifyGames(root, ["a"], null, quiet, { timeout: 500 });
+    assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
+    assert.deepEqual(r.failures.map((f) => f.problem), ["port did not finish within 0.5 s"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a port that timed out leaves no helper process behind", posix, () => {
+  const root = makeRoot({ a: { web: { cmd: ["node", "run.mjs"] } } });
+  const pidFile = path.join(root, "helper.pid");
+  fs.writeFileSync(path.join(root, "games", "a", "run.mjs"), `import { spawn } from "node:child_process";
+import fs from "node:fs";
+const helper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(helper.pid));
+setInterval(() => {}, 1000);
+`);
+  let pid = 0;
+  try {
+    const [r] = verifyGames(root, ["a"], null, quiet, { timeout: 2500 });
+    assert.deepEqual(r.failures.map((f) => f.problem), ["port did not finish within 2.5 s"]);
+    pid = Number(fs.readFileSync(pidFile, "utf8"));
+    assert.ok(pid > 0);
+    assert.ok(gone(pid), `helper ${pid} is still running`);
+  } finally {
+    if (pid) try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a port that prints more than the output limit fails the case and says so", () => {
+  const loud = 'process.stdout.write("x".repeat(20000));';
+  const root = makeRoot({ a: { web: { cmd: ["node", "-e", loud] } } });
+  try {
+    const [r] = verifyGames(root, ["a"], null, quiet, { maxBuffer: 1000 });
+    assert.deepEqual(r.failures.map((f) => f.problem), ["port printed more than 1000 bytes"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("REA_GODOT as a relative path is found from the directory verify was run in", posix, () => {
+  const root = makeRoot({ a: { godot: { cmd: ["godot", "port.mjs"] } } });
+  fs.writeFileSync(path.join(root, "fakegodot"), '#!/bin/sh\nexec node "$@"\n', { mode: 0o755 });
+  const saved = process.env.REA_GODOT;
+  const cwd = process.cwd();
+  process.env.REA_GODOT = "./fakegodot";
+  process.chdir(root);
+  try {
+    const [r] = verifyGames(root, ["a"], null, quiet);
+    assert.deepEqual([r.passed, r.failures], [1, []]);
+  } finally {
+    process.chdir(cwd);
+    if (saved === undefined) delete process.env.REA_GODOT; else process.env.REA_GODOT = saved;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

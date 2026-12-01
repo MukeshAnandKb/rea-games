@@ -72,11 +72,14 @@ export async function openOriginal({ seed = 1, headless = true } = {}) {
   let browser;
   try { browser = await chromium.launch({ headless }); }
   catch { browser = await chromium.launch({ headless, channel: "chrome" }); }
-  const page = await browser.newPage({ viewport: { width: 700, height: 540 } });
-  await page.route((u) => !u.protocol.startsWith("file"), (r) => r.abort()); // the page imports a web font
-  await page.addInitScript(install, { seed, T0 });
-  await page.goto(pathToFileURL(ORIGINAL).href, { waitUntil: "load" });
-  const initial = await page.evaluate(() => window.__bird.take()); // the frame drawn by window.onload
+  let page, initial;
+  try {
+    page = await browser.newPage({ viewport: { width: 700, height: 540 } });
+    await page.route((u) => !u.protocol.startsWith("file"), (r) => r.abort()); // the page imports a web font
+    await page.addInitScript(install, { seed, T0 });
+    await page.goto(pathToFileURL(ORIGINAL).href, { waitUntil: "load" });
+    initial = await page.evaluate(() => window.__bird.take()); // the frame drawn by window.onload
+  } catch (e) { await browser.close().catch(() => {}); throw e; }
   return {
     page,
     initial,

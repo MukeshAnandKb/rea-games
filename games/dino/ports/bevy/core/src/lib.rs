@@ -418,6 +418,58 @@ enum Key {
     Enter,
 }
 
+/// A key press or release, in the order the player made it. `Jump` and `Enter` also restart a crashed game.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KeyEvent {
+    Jump,
+    JumpUp,
+    Duck,
+    DuckUp,
+    Enter,
+}
+
+pub const STEP_MS: f64 = 1000.0 / 60.0;
+const INTRO_MS: f64 = 400.0;
+
+/// Turns render frames of any length into fixed 60 Hz steps. Events stay queued until a step runs and
+/// then all go into that step in order, so a press or release that lands on a frame too short to run
+/// a step is not lost.
+#[derive(Default)]
+pub struct Pacer {
+    acc: f64,
+    intro_t: f64,
+    pending: Vec<KeyEvent>,
+}
+
+impl Pacer {
+    pub fn new() -> Pacer {
+        Pacer::default()
+    }
+
+    pub fn push(&mut self, e: KeyEvent) {
+        self.pending.push(e);
+    }
+
+    pub fn frame(&mut self, delta_ms: f64, dino: &mut Dino) {
+        self.acc += delta_ms.min(250.0);
+        while self.acc >= STEP_MS {
+            self.acc -= STEP_MS;
+            let mut anim_end = false;
+            if dino.playing_intro {
+                self.intro_t += STEP_MS;
+                if self.intro_t >= INTRO_MS {
+                    anim_end = true;
+                    self.intro_t = 0.0;
+                }
+            } else {
+                self.intro_t = 0.0;
+            }
+            let events = std::mem::take(&mut self.pending);
+            dino.step_events(STEP_MS, &events, anim_end);
+        }
+    }
+}
+
 pub struct Dino {
     rng: Box<dyn FnMut() -> f64>,
     pub now: f64,
@@ -516,7 +568,36 @@ impl Dino {
         if input.enter {
             self.key_up(Key::Enter);
         }
-        if input.anim_end && self.intro_listener {
+        self.run_frame(input.anim_end);
+    }
+
+    /// One fixed step that applies `events` in the order they happened.
+    pub fn step_events(&mut self, dt: f64, events: &[KeyEvent], anim_end: bool) {
+        self.now += dt;
+        for e in events {
+            match e {
+                KeyEvent::Jump => {
+                    let crashed = self.crashed;
+                    self.key_down(Key::Jump);
+                    if crashed {
+                        self.key_up(Key::Enter);
+                    }
+                }
+                KeyEvent::JumpUp => self.key_up(Key::Jump),
+                KeyEvent::Duck => self.key_down(Key::Duck),
+                KeyEvent::DuckUp => self.key_up(Key::Duck),
+                KeyEvent::Enter => {
+                    if self.crashed {
+                        self.key_up(Key::Enter);
+                    }
+                }
+            }
+        }
+        self.run_frame(anim_end);
+    }
+
+    fn run_frame(&mut self, anim_end: bool) {
+        if anim_end && self.intro_listener {
             self.start_game();
         }
         let q = std::mem::take(&mut self.queue);
@@ -834,4 +915,120 @@ pub struct ObstacleSnap {
     pub gap: f64,
     pub speed_offset: f64,
     pub followed: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn new_dino() -> Dino {
+        Dino::new(Box::new(|| 0.5), 1000.0)
+    }
+
+    fn running(hz: f64) -> (Dino, Pacer) {
+        let mut d = new_dino();
+        let mut p = Pacer::new();
+        for _ in 0..100 {
+            if d.playing {
+                break;
+            }
+            p.push(KeyEvent::Jump);
+            p.frame(1000.0 / hz, &mut d);
+        }
+        assert!(d.playing);
+        for _ in 0..(hz * 1.5) as usize {
+            p.frame(1000.0 / hz, &mut d);
+        }
+        (d, p)
+    }
+
+    fn ducking_after(hz: f64, lead: usize, events: &[KeyEvent]) -> bool {
+        let (mut d, mut p) = running(hz);
+        for _ in 0..100 {
+            if d.t_rex.ducking {
+                break;
+            }
+            p.push(KeyEvent::Duck);
+            p.frame(1000.0 / hz, &mut d);
+        }
+        assert!(d.t_rex.ducking);
+        for _ in 0..lead {
+            p.frame(1000.0 / hz, &mut d);
+        }
+        for e in events {
+            p.push(*e);
+            p.frame(1000.0 / hz, &mut d);
+        }
+        for _ in 0..(hz * 0.5) as usize {
+            p.frame(1000.0 / hz, &mut d);
+        }
+        assert!(!d.crashed);
+        d.t_rex.ducking
+    }
+
+    #[test]
+    fn release_on_a_frame_without_a_step_is_not_lost() {
+        for hz in [75.0, 120.0, 144.0, 240.0] {
+            for lead in 0..24 {
+                assert!(
+                    !ducking_after(hz, lead, &[KeyEvent::DuckUp]),
+                    "{hz} Hz, lead {lead}: Down release lost, still ducking"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn events_in_one_step_window_keep_their_order() {
+        for hz in [120.0, 144.0, 240.0] {
+            for lead in 0..24 {
+                assert!(
+                    ducking_after(hz, lead, &[KeyEvent::DuckUp, KeyEvent::Duck]),
+                    "{hz} Hz, lead {lead}: release then press ended not ducking"
+                );
+                assert!(
+                    !ducking_after(
+                        hz,
+                        lead,
+                        &[KeyEvent::DuckUp, KeyEvent::Duck, KeyEvent::DuckUp]
+                    ),
+                    "{hz} Hz, lead {lead}: release, press, release ended ducking"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn enter_restarts_a_crashed_dino_whichever_frame_it_lands_on() {
+        for hz in [60.0, 144.0] {
+            for f in 0..6 {
+                let mut d = new_dino();
+                let mut p = Pacer::new();
+                for _ in 0..100 {
+                    if d.playing {
+                        break;
+                    }
+                    p.push(KeyEvent::Jump);
+                    p.frame(1000.0 / hz, &mut d);
+                }
+                for _ in 0..20_000 {
+                    if d.crashed {
+                        break;
+                    }
+                    p.frame(1000.0 / hz, &mut d);
+                }
+                assert!(d.crashed);
+                for g in 0..12 {
+                    if g == f {
+                        p.push(KeyEvent::Enter);
+                    }
+                    p.frame(1000.0 / hz, &mut d);
+                }
+                assert!(
+                    !d.crashed,
+                    "{hz} Hz: Enter on render frame {f} did not restart"
+                );
+            }
+        }
+    }
 }

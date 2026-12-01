@@ -48,6 +48,7 @@
 </main>
 <script>
 (() => {
+"use strict";
 const __mod0 = (() => {
 // Chrome Dino gameplay, rebuilt from games/dino/GAME.md. Pure logic: no DOM, no clock, no Math.random.
 //   rng()  returns the next gameplay random number in [0, 1) (the recorded tape, or Math.random)
@@ -523,7 +524,7 @@ const { Dino } = __mod0;
 
   // ---- game
   let best = 0;
-  try { best = Number(localStorage.getItem("rea-dino-best")) || 0; } catch (e) { /* private mode */ }
+  try { const n = Math.floor(Number(localStorage.getItem("rea-dino-best"))); best = Number.isSafeInteger(n) && n > 0 ? n : 0; } catch (e) { /* private mode */ }
   // DEMO HOOK (scripts/demo-dino.mjs): when window.__tape is set, the game draws its random numbers from that
   // recorded tape, the driver steps it with the case's dt, and window.__rea exposes snapshot(). Without it
   // nothing below changes.
@@ -538,13 +539,15 @@ const { Dino } = __mod0;
 
   // ---- input
   const push = (k) => queue.push(k);
+  const shortcut = (e) => e.ctrlKey || e.metaKey || e.altKey;
   addEventListener("keydown", (e) => {
+    if (shortcut(e)) return;
     if (e.code === "Space" || e.code === "ArrowUp") { e.preventDefault(); push({ jump: true }); }
     else if (e.code === "ArrowDown") { e.preventDefault(); push({ duck: true }); }
   });
   addEventListener("keyup", (e) => {
-    if (e.code === "Space" || e.code === "ArrowUp") { e.preventDefault(); push({ jumpUp: true }); }
-    else if (e.code === "ArrowDown") { e.preventDefault(); push({ duckUp: true }); }
+    if (e.code === "Space" || e.code === "ArrowUp") { if (!shortcut(e)) e.preventDefault(); push({ jumpUp: true }); }
+    else if (e.code === "ArrowDown") { if (!shortcut(e)) e.preventDefault(); push({ duckUp: true }); }
     else if (e.code === "Enter") push({ enter: true });
   });
   const wrap = document.getElementById("wrap");
@@ -555,7 +558,7 @@ const { Dino } = __mod0;
   const duckBtn = document.getElementById("duck");
   duckBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); push({ duck: true }); });
   for (const t of ["pointerup", "pointercancel", "pointerleave"]) duckBtn.addEventListener(t, () => push({ duckUp: true }));
-  addEventListener("blur", () => { push({ jumpUp: true }); push({ duckUp: true }); });
+  addEventListener("blur", () => { if (!game.crashed) push({ jumpUp: true }); push({ duckUp: true }); });
 
   // ---- simulation
   function tick(dt = STEP) {

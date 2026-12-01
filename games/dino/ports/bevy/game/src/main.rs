@@ -1,11 +1,9 @@
 //! Playable Chrome Dino: dino-core runs the rules at a fixed 60 Hz, Bevy draws coloured rectangles.
 //! Space or Up jumps, Down ducks, Space after a crash restarts.
 use bevy::prelude::*;
-use dino_core::{Dino, Input, TREX_HEIGHT, TREX_WIDTH, WIDTH};
+use dino_core::{Dino, KeyEvent, Pacer, TREX_HEIGHT, TREX_WIDTH, WIDTH};
 
 const SCALE: f32 = 1.5;
-const STEP_MS: f64 = 1000.0 / 60.0;
-const INTRO_MS: f64 = 400.0;
 
 /// A small xorshift64* generator, seeded from the clock, for the live game's random numbers.
 struct Prng(u64);
@@ -29,8 +27,7 @@ impl Prng {
 
 struct Game {
     dino: Dino,
-    acc: f64,
-    intro_t: f64,
+    pacer: Pacer,
 }
 
 #[derive(Component)]
@@ -52,8 +49,7 @@ fn main() {
                 let mut p = Prng::from_clock();
                 Dino::new(Box::new(move || p.next()), 1000.0)
             },
-            acc: 0.0,
-            intro_t: 0.0,
+            pacer: Pacer::new(),
         })
         .add_systems(Startup, |mut commands: Commands| {
             commands.spawn(Camera2d);
@@ -64,34 +60,25 @@ fn main() {
 
 fn tick(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut game: NonSendMut<Game>) {
     let g = &mut *game;
-    // key events are collected for the next fixed step
+    // key events are queued in order and taken by the next fixed step
     let jump_keys = [KeyCode::Space, KeyCode::ArrowUp];
-    let mut input = Input::default();
-    input.jump = keys.any_just_pressed(jump_keys);
-    input.jump_up = keys.any_just_released(jump_keys);
-    input.duck = keys.just_pressed(KeyCode::ArrowDown);
-    input.duck_up = keys.just_released(KeyCode::ArrowDown);
     // the original restarts on the key release after a pause; a press is friendlier here
-    input.enter = g.dino.crashed && (input.jump || keys.just_pressed(KeyCode::Enter));
-
-    g.acc += (time.delta_secs_f64() * 1000.0).min(250.0);
-    let mut first = true;
-    while g.acc >= STEP_MS {
-        g.acc -= STEP_MS;
-        let mut step = if first { input } else { Input::default() };
-        first = false;
-        step.dt = STEP_MS;
-        if g.dino.playing_intro {
-            g.intro_t += STEP_MS;
-            if g.intro_t >= INTRO_MS {
-                step.anim_end = true;
-                g.intro_t = 0.0;
-            }
-        } else {
-            g.intro_t = 0.0;
-        }
-        g.dino.step(&step);
+    if keys.any_just_pressed(jump_keys) {
+        g.pacer.push(KeyEvent::Jump);
     }
+    if keys.just_pressed(KeyCode::ArrowDown) {
+        g.pacer.push(KeyEvent::Duck);
+    }
+    if keys.just_pressed(KeyCode::Enter) {
+        g.pacer.push(KeyEvent::Enter);
+    }
+    if keys.any_just_released(jump_keys) {
+        g.pacer.push(KeyEvent::JumpUp);
+    }
+    if keys.just_released(KeyCode::ArrowDown) {
+        g.pacer.push(KeyEvent::DuckUp);
+    }
+    g.pacer.frame(time.delta_secs_f64() * 1000.0, &mut g.dino);
 }
 
 fn rect(commands: &mut Commands, x: f64, y: f64, w: f64, h: f64, color: Color) {

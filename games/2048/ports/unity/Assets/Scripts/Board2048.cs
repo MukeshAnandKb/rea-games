@@ -85,7 +85,7 @@ public sealed class Board2048 : MonoBehaviour
             case KeyCode.DownArrow: case KeyCode.S: game.Move(2); return true;
             case KeyCode.LeftArrow: case KeyCode.A: game.Move(3); return true;
             case KeyCode.R: game.Restart(); return true;
-            case KeyCode.K: game.KeepPlaying(); return true;
+            case KeyCode.K: if (game.Terminated && !game.Over) game.KeepPlaying(); return true;
             default: return false;
         }
     }

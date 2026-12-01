@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mulberry32 } from "../../lib/rng.mjs";
+import { stageCases } from "../../lib/stage.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, "../../originals/2048/src");
@@ -103,17 +104,19 @@ export function buildCases() {
   return cases;
 }
 
-export function record() {
-  const outDir = path.join(here, "cases");
-  fs.mkdirSync(outDir, { recursive: true });
-  let total = 0;
-  for (const c of buildCases()) {
-    const inputs = c.inputs ?? makeInputs(c.kind, c.seed, c.n);
-    const { tape, trace } = runOriginal({ seed: c.seed, initial: c.initial, inputs });
-    fs.writeFileSync(path.join(outDir, `${c.name}.json`), JSON.stringify({ game: "2048", name: c.name, initial: c.initial ?? null, tape, inputs, trace }));
-    total += inputs.length;
-  }
-  return { cases: buildCases().length, inputs: total };
+export async function record({ dir = here } = {}) {
+  const cases = buildCases();
+  const inputs = await stageCases(path.join(dir, "cases"), (write) => {
+    let total = 0;
+    for (const c of cases) {
+      const inputs = c.inputs ?? makeInputs(c.kind, c.seed, c.n);
+      const { tape, trace } = runOriginal({ seed: c.seed, initial: c.initial, inputs });
+      write(`${c.name}.json`, JSON.stringify({ game: "2048", name: c.name, initial: c.initial ?? null, tape, inputs, trace }));
+      total += inputs.length;
+    }
+    return total;
+  });
+  return { cases: cases.length, inputs };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(record());
+if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(await record());

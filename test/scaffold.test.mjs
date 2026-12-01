@@ -23,6 +23,16 @@ test("rejects names that are not lowercase letters, digits and dashes", () => {
   }
 });
 
+test("refuses the name all, which verify and pack read as every game", () => {
+  const root = makeRoot();
+  try {
+    assert.throws(() => scaffold(root, "all"), /^Error: "all" is reserved/);
+    assert.ok(!fs.existsSync(path.join(root, "games")), "a rejected name writes nothing");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("refuses a game folder that already exists", () => {
   const root = makeRoot();
   try {

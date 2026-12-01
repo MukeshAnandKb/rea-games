@@ -1,0 +1,38 @@
+// Run with: npm test
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "../scripts/compose.py");
+const python = spawnSync("python3", ["-c", "import PIL"]).status === 0;
+const ffmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+
+test("compose.py leaves only this run's frames in out/", { skip: !python || !ffmpeg }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rea-compose-"));
+  try {
+    fs.writeFileSync(path.join(dir, "gen.py"), [
+      "import sys, json",
+      "from PIL import Image",
+      "d = sys.argv[1]",
+      "for i in range(5):",
+      "    for s in 'lr': Image.new('RGB', (40, 30), (i * 40, 0, 0)).save(f'{d}/{s}{i:04d}.png')",
+    ].join("\n"));
+    assert.equal(spawnSync("python3", [path.join(dir, "gen.py"), dir]).status, 0);
+    const labels = (n) => fs.writeFileSync(path.join(dir, "labels.json"), JSON.stringify(Array.from({ length: n }, (_, i) => ({ i, same: true }))));
+    const compose = () => spawnSync("python3", [script, dir, path.join(dir, "a.gif"), "A", "B", "step"], { encoding: "utf8" });
+    labels(5);
+    let r = compose();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readdirSync(path.join(dir, "out")).length, 5);
+    labels(2);
+    r = compose();
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(fs.readdirSync(path.join(dir, "out")).sort(), ["f0000.png", "f0001.png"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

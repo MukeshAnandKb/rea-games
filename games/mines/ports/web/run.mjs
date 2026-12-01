@@ -1,10 +1,6 @@
 import { createState, step, snapshot } from "./mines.mjs";
 
-const raw = await new Promise((resolve) => {
-  let s = "";
-  process.stdin.on("data", (d) => (s += d)).on("end", () => resolve(s));
-});
-const c = JSON.parse(raw);
+const c = JSON.parse(Buffer.concat(await Array.fromAsync(process.stdin)).toString("utf8"));
 
 let used = 0;
 const rng = () => {

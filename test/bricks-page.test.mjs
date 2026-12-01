@@ -13,7 +13,7 @@ const pages = {
   "docs/play/bricks.html": () => fs.readFileSync(path.join(root, "docs/play/bricks.html"), "utf8"),
 };
 
-function openPage(html) {
+function openPage(html, store = {}) {
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1])
     .find((part) => part.includes("new Bricks"));
   assert.ok(script, "Bricks page script");
@@ -39,6 +39,7 @@ function openPage(html) {
     window: { devicePixelRatio: 1, confirm: () => true, addEventListener() {} },
     Math: Object.assign(Object.create(Math), { random: () => 0.5 }),
     seen,
+    localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } },
     performance: { now: () => now },
     requestAnimationFrame: (fn) => { frame = fn; },
   });
@@ -146,5 +147,13 @@ for (const [name, read] of Object.entries(pages)) {
     assert.equal(page.send("keyup", " ", { target: button }), false);
     page.tick();
     assert.equal(page.game.state, "menu", "releasing Space on a level button did not start the game");
+  });
+
+  test(`${name}: ignores a stored best that is not a score`, () => {
+    for (const [stored, shown] of [["1500", "1500"], ["abc", "1000"], ["-5", "1000"], ["Infinity", "1000"], ["1e999", "1000"], ["1234.7", "1234"], ["", "1000"]]) {
+      const page = openPage(read(), { "bricks-best": stored });
+      assert.equal(page.text("best"), shown, JSON.stringify(stored));
+      assert.equal(page.game.highscore, Number(shown), JSON.stringify(stored));
+    }
   });
 }

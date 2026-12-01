@@ -104,8 +104,8 @@ import { Snake, boardSize, READY, PLAYING } from "./snake.mjs";
   const game = new Snake({ rng, viewport: VIEW, clock0: TAPE ? 1000000 : Math.floor(performance.now()) });
   // the best length is kept between visits, as the original keeps its high score (not in a replayed demo)
   let saved = 0;
-  if (!TAPE) try { saved = Math.max(0, Math.floor(+localStorage.getItem("rea-snake-best") || 0)); game.best = saved; game.shown[1] = saved; } catch {}
-  const keep = () => { if (TAPE || game.best === saved) return; saved = game.best; try { localStorage.setItem("rea-snake-best", String(saved)); } catch {} };
+  if (!TAPE) try { const v = Math.floor(+localStorage.getItem("rea-snake-best")); saved = v >= 0 && Number.isFinite(v) ? v : 0; game.best = saved; game.shown[1] = saved; } catch {}
+  const keep = () => { if (TAPE || game.best === saved) return; try { localStorage.setItem("rea-snake-best", String(game.best)); saved = game.best; } catch {} };
 
   const speed = $("speed");
   speed.addEventListener("change", () => { game.setMode(speed.value); speed.blur(); });

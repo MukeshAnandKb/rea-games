@@ -46,8 +46,9 @@ fn snap(s: &Snapshot) -> Value {
 
 fn flag(v: &Value, k: &str) -> bool {
     match v.get(k) {
+        None => false,
         Some(Value::Bool(b)) => *b,
-        _ => false,
+        Some(_) => panic!("{k} must be a boolean"),
     }
 }
 
@@ -74,13 +75,16 @@ fn main() {
         u.set(i + 1);
         tape[i]
     };
-    let mut g = Dino::new(Box::new(rng), c["clock0"].as_f64().unwrap_or(1000.0));
+    let mut g = Dino::new(
+        Box::new(rng),
+        c["clock0"].as_f64().expect("clock0 must be a number"),
+    );
     let inputs = c["inputs"].as_array().expect("inputs");
     let mut trace = Vec::with_capacity(inputs.len() + 1);
     trace.push(snap(&g.snapshot()));
     for i in inputs {
         let input = Input {
-            dt: i["dt"].as_f64().unwrap_or(0.0),
+            dt: i["dt"].as_f64().expect("dt must be a number"),
             jump: flag(i, "jump"),
             duck: flag(i, "duck"),
             jump_up: flag(i, "jumpUp"),

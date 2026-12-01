@@ -12,7 +12,7 @@ func _init() -> void:
 		printerr("runner: no case on stdin")
 		quit(1) # a script error would leave the engine running forever
 		return
-	var g = Game.new(c["tape"], c["initial"])
+	var g = Game.new(c["tape"], c.get("initial", null))
 	var trace := [g.snapshot()]
 	for i in c["inputs"]:
 		match i["t"]:

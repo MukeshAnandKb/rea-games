@@ -16,6 +16,7 @@ def font(sz, bold=False):
     return ImageFont.load_default()
 BG = (20, 22, 28)
 os.makedirs(os.path.join(d, "out"), exist_ok=True)
+for old in glob.glob(os.path.join(d, "out", "f*.png")): os.remove(old)
 for L in labels:
     i = L["i"]
     l = Image.open(os.path.join(d, f"l{i:04d}.png")).convert("RGB")

@@ -6,10 +6,9 @@
 import { createState, step, snapshot } from "./cruel.mjs";
 import { recordedLayouts } from "./solver.mjs";
 
-const c = JSON.parse(await new Promise((r) => { let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => r(s)); }));
+const c = JSON.parse(Buffer.concat(await Array.fromAsync(process.stdin)).toString("utf8"));
 let used = 0;
-// past the end of the tape the port keeps counting (verify reports the count) and gets 0, so the trace shows where
-const rng = () => (used < c.tape.length ? c.tape[used++] : (used++, 0));
+const rng = () => { if (used >= c.tape.length) throw new Error("port asked for more random numbers than the original used"); return c.tape[used++]; };
 const s = createState();
 const env = { rng, layout: recordedLayouts(c.shapes, () => s.labels).layout };
 const trace = [snapshot(s)];

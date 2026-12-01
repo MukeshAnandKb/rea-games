@@ -315,3 +315,76 @@ impl Bird {
         self.draw()
     }
 }
+
+pub const STEP_MS: f64 = 1000.0 / 60.0;
+
+/// Turns render frames of any length into fixed 60 Hz steps. A click stays queued until a step takes
+/// it, so one that lands on a frame too short to run a step is delivered on the next step, in order.
+#[derive(Default)]
+pub struct Pacer {
+    acc: f64,
+    clicks: u32,
+}
+
+impl Pacer {
+    pub fn new() -> Pacer {
+        Pacer::default()
+    }
+
+    pub fn click(&mut self) {
+        self.clicks += 1;
+    }
+
+    pub fn frame(&mut self, delta_ms: f64, bird: &mut Bird) {
+        self.acc += delta_ms.min(250.0);
+        while self.acc >= STEP_MS {
+            self.acc -= STEP_MS;
+            let click = self.clicks > 0;
+            self.clicks -= click as u32;
+            bird.step(STEP_MS, click);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn loaded() -> Bird {
+        let mut b = Bird::new(Box::new(|| 0.5), T0);
+        b.load();
+        b
+    }
+
+    #[test]
+    fn click_on_a_frame_without_a_step_still_starts_the_round() {
+        for hz in [60.0, 75.0, 120.0, 144.0, 165.0, 240.0] {
+            for k in 0..12 {
+                let mut b = loaded();
+                let mut p = Pacer::new();
+                for f in 0..40 {
+                    if f == k {
+                        p.click();
+                    }
+                    p.frame(1000.0 / hz, &mut b);
+                }
+                assert!(b.playing, "{hz} Hz: click on render frame {k} was lost");
+            }
+        }
+    }
+
+    #[test]
+    fn each_click_gets_its_own_step() {
+        let mut b = loaded();
+        let mut p = Pacer::new();
+        p.click();
+        p.click();
+        p.frame(STEP_MS * 0.5, &mut b);
+        assert!(!b.playing);
+        p.frame(STEP_MS * 0.5, &mut b);
+        assert!(b.playing);
+        assert_eq!(p.clicks, 1);
+        p.frame(STEP_MS, &mut b);
+        assert_eq!(p.clicks, 0);
+    }
+}

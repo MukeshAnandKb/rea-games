@@ -140,16 +140,19 @@ export async function openOriginal({ seed, visualSeed } = {}) {
   const gameSeed = seed ?? 1;
   const vSeed = visualSeed ?? ((gameSeed * 7919 + 13) >>> 0);
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 800, height: 400 } });
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
-  await page.route("**/*", (route) => (route.request().url().startsWith("file:") ? route.continue() : route.abort()));
-  await page.addInitScript(installFakes, { gameSeed, visualSeed: vSeed, clock0: CLOCK0, introMs: INTRO_MS });
-  await page.goto(pageUrl, { waitUntil: "domcontentloaded" });
-  await page.addStyleTag({ content: "*,*::before,*::after{animation:none!important;-webkit-animation:none!important;transition:none!important}" });
-  await page.waitForFunction(() => window.Runner && window.Runner.instance_ && window.Runner.instance_.tRex);
-  const width = await page.evaluate(() => window.Runner.instance_.dimensions.WIDTH);
-  if (width !== 600) throw new Error(`canvas width is ${width}, the recording assumes 600`);
+  let page;
+  try {
+    page = await browser.newPage({ viewport: { width: 800, height: 400 } });
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.route("**/*", (route) => (route.request().url().startsWith("file:") ? route.continue() : route.abort()));
+    await page.addInitScript(installFakes, { gameSeed, visualSeed: vSeed, clock0: CLOCK0, introMs: INTRO_MS });
+    await page.goto(pageUrl, { waitUntil: "domcontentloaded" });
+    await page.addStyleTag({ content: "*,*::before,*::after{animation:none!important;-webkit-animation:none!important;transition:none!important}" });
+    await page.waitForFunction(() => window.Runner && window.Runner.instance_ && window.Runner.instance_.tRex);
+    const width = await page.evaluate(() => window.Runner.instance_.dimensions.WIDTH);
+    if (width !== 600) throw new Error(`canvas width is ${width}, the recording assumes 600`);
+  } catch (e) { await browser.close().catch(() => {}); throw e; }
   return {
     page,
     initial: () => page.evaluate(() => window.__fake.snapshot()),

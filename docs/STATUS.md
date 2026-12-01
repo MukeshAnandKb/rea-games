@@ -1,8 +1,8 @@
 # Status
 
 What works today and how it was checked. Numbers are what `node bin/rea-games.mjs verify all` printed on the day this
-was written (Linux container, Node 22, Chromium from Playwright). Nothing here was run on macOS. Sections measured on Windows say so (Bricks, Paddles
-and the 2048 Unity port).
+was written (Linux container, Node 22, Chromium from Playwright). Nothing here was run on macOS. Sections measured on Windows say so (Bricks, Paddles,
+Cruel Mines, Snake and the 2048 Unity port).
 
 ## Verified
 
@@ -44,7 +44,7 @@ run the bundled page's script in Node with a stand-in DOM, not in a browser.
 
 ## 2048 Bevy port
 
-`game2048-core` through `game2048-runner` is verified (spawn odds 0.9 to 0.8: 3 of 19 pass; win threshold 2048 to 4096: 16 of 19 pass). The Bevy window (0.19, 2D) compiles, and a screenshot taken under Xvfb with software rendering shows the board and tile numbers. Keys, swipe, restart and keep-playing were not tried; only the starting board was seen. The tile colours are the web port's own dark palette, not the original's. This port replaced the earlier plain-Rust 2048 runner, which had the same logic and no window.
+`game2048-core` through `game2048-runner` is verified (spawn odds 0.9 to 0.8: 3 of 19 pass; win threshold 2048 to 4096: 16 of 19 pass). The Bevy window (2D) is locked to Bevy 0.20.1; the compile and the screenshot described here were made on Bevy 0.19, before that move; no re-run on 0.20.1 is recorded. A screenshot taken under Xvfb with software rendering shows the board and tile numbers. Keys, swipe, restart and keep-playing were not tried; only the starting board was seen. The tile colours are the web port's own dark palette, not the original's. This port replaced the earlier plain-Rust 2048 runner, which had the same logic and no window.
 
 ## 2048 Unity port
 
@@ -55,12 +55,12 @@ The scene (`Assets/Scenes/Main.unity`, Unity 6000.3.13f1, IMGUI only, Active Inp
 ## Dino engine ports: what is and is not proven
 
 - Godot: logic and runner verified. Godot's JSON parser is off by one digit on some decimals, so the runner reads the case text itself. Breaking gravity failed every case. Replacing the JS-style `round` with Godot's own still passed 29/29: the recordings never hit a negative `.5` tie, so that rounding is correct by construction but not covered. The scene was run headless only; nobody looked at it.
-- Rust/Bevy: `dino-core` through `dino-runner` verified (gravity, pterodactyl speed and rounding breaks all failed). The Bevy front end (`dino-bevy`, Bevy 0.19.1, 2D only, score in the window title) compiles and ran 25 s under Xvfb with software rendering without a panic; frames were not looked at and keys, jump, duck and restart were not tried. Bevy 0.20.1 needs a newer rustc than the build machine had. Building `dino-runner` does not compile Bevy; running or checking `dino-bevy` needs system packages (Wayland, udev, xkbcommon, Vulkan drivers on Linux).
+- Rust/Bevy: `dino-core` through `dino-runner` verified (gravity, pterodactyl speed and rounding breaks all failed). The Bevy front end (`dino-bevy`, 2D only, score in the window title) is locked to Bevy 0.20.1. It compiled on Bevy 0.19.1 and ran 25 s under Xvfb with software rendering without a panic; frames were not looked at and keys, jump, duck and restart were not tried. Bevy 0.20.1 needs a newer rustc than that build machine had, and no run on it is recorded. Building `dino-runner` does not compile Bevy; running or checking `dino-bevy` needs system packages (Wayland, udev, xkbcommon, Vulkan drivers on Linux).
 
 ## Canvas Bird engine ports: what is and is not proven
 
 - Godot: verified. Breaking force, jump speed and the hit-box offset made 2, 6 and 16 of 30 cases pass. Narrowing the hit window by one pixel still passed: pipes always sit at x = 1 mod 3, so that boundary is never reached by any recording (an equivalent mutant, not a check failure). The runner rebuilds JavaScript's shortest-digit number text; one tiny exponent-form value in the recording relies on Godot's own `to_float`, and it matches. The scene was smoke-tested headless only.
-- Rust/Bevy: `bird-core` through `bird-runner` verified (force, fall limit and gap breaks all failed; the same hit-window mutant survives for the same reason). The Bevy window (0.19.1) compiles and ran 20 s under Xvfb without a crash; nobody looked at it or played it. Score is shown in the window title.
+- Rust/Bevy: `bird-core` through `bird-runner` verified (force, fall limit and gap breaks all failed; the same hit-window mutant survives for the same reason). The Bevy window is locked to Bevy 0.20.1; on Bevy 0.19.1 it compiled and ran 20 s under Xvfb without a crash; nobody looked at it or played it. Score is shown in the window title.
 
 ## Blocks (falling blocks)
 
@@ -100,7 +100,7 @@ resizing are not recorded, the canvas is only ever 640 x 480, and no Godot or Be
 
 Recorded from the unmodified original (MIT) with the same fake clock as Bricks (its frame loop is a `setInterval`),
 every serve and every computer prediction taped, and "abandon?" answered by the case: 59 games with 0, 1 and 2 people
-(15, 22, 22), 21 played to 9 points, 24 abandoned and 6 abandons declined, 337 points, 1,457 paddle hits (362 with spin),
+(15, 22, 22), 21 played to 9 points, 24 abandoned and 6 abandons declined, 337 points, 1,457 paddle hits (271 with spin),
 2,865 computer predictions over levels 1 to 16, 661 late steps. Breaking the acceleration, the spin rule and the
 computer's dead zone made 16, 15 and 14 of 19 cases fail. Measured on Windows (Node 24, Chromium from Playwright
 1.65.1).
@@ -184,7 +184,7 @@ Gaps: window resizing, hiding the page and touch are not recorded, and there is 
 - Godot and Bevy ports now exist for 2048, Dino, Canvas Bird and Blocks (see the tables above); Bricks, Paddles, Mines, Cruel Mines and Snake have a web port only, and Unity has 2048 only (see "2048 Unity port" above). For 2048, the Godot playable scene (`main.tscn`) was loaded
   headless and fed key presses without errors; nobody has looked at it on screen. Godot 4.4.1 was downloaded from the
   official release and checked against the published SHA-512 before use. Breaking the GDScript port (spawn odds, win
-  threshold) made 16 and 3 of 19 cases pass, so the check bites there too.
+  threshold) made 3 and 16 of 19 cases pass, so the check bites there too.
 - Cases are stored gzipped (`rea-games pack`).
 - Agent plugin manifests: `.claude-plugin` (Claude), `.codex-plugin` (Codex), and `.agents/plugins/marketplace.json`
   (agent-agnostic marketplace). `test/plugin.test.mjs` keeps both `plugin.json` versions equal to `package.json`.

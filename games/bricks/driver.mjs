@@ -43,7 +43,7 @@ function install({ seed, T0, KEYCODES }) {
   let nextId = 1, seq = 0;
   const add = (fn, d, args, repeat) => {
     const id = nextId++;
-    const delay = Number(d) || 0;
+    const delay = repeat ? Math.max(1, Number(d) || 1) : Number(d) || 0;
     timers.set(id, { id, due: t + delay, fn, args, every: repeat ? delay : null, seq: seq++ });
     return id;
   };

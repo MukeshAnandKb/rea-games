@@ -187,6 +187,7 @@
 
   <script>
 (() => {
+"use strict";
 const __mod0 = (() => {
 const COLS = 30;
 const ROWS = 20;
@@ -637,9 +638,12 @@ const { COLS, ROWS, createState, step, snapshot } = __mod0;
       render();
     });
 
+    let last = performance.now();
     setInterval(() => {
-      if (state.difficulty !== 0 && !state.firstClick && !state.gameover) {
-        step(state, { dt: 100, action: null }, Math.random);
+      const now = performance.now(), dt = Math.round(now - last);
+      last = now;
+      if (dt > 0 && state.difficulty !== 0 && !state.firstClick && !state.gameover) {
+        step(state, { dt, action: null }, Math.random);
         render();
       }
     }, 100);

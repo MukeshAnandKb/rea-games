@@ -46,4 +46,40 @@ for (const [name, html] of [
     start();
     assert.deepEqual(messages, ["Flying", "Game over, 0 points, best 12", "Flying"]);
   });
+  const open = (stored = "12") => {
+    const messages = [];
+    const best = {};
+    const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    const elements = { c: { getContext: () => ctx, addEventListener() {} }, live: { set textContent(text) { messages.push(text); } }, best };
+    const window = { __tape: Array(1000).fill(0.5) };
+    let keydown;
+    vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
+      window, document: { getElementById: id => elements[id] },
+      localStorage: { getItem: () => stored },
+      performance: { now: () => 0 }, requestAnimationFrame() {},
+      addEventListener(type, listener) { if (type === "keydown") keydown = listener; },
+    });
+    const send = (code, mods = {}) => {
+      const e = { code, ctrlKey: false, metaKey: false, altKey: false, ...mods, prevented: false, preventDefault() { this.prevented = true; } };
+      keydown(e);
+      return e.prevented;
+    };
+    return { messages, best, send, step: () => window.__rea.step(1000 / 60) };
+  };
+  test(`Canvas Bird (${name}) leaves Ctrl, Cmd and Alt shortcuts to the browser (issue #227)`, () => {
+    const page = open();
+    for (const mod of ["ctrlKey", "metaKey", "altKey"]) {
+      for (const code of ["Space", "ArrowUp"]) assert.equal(page.send(code, { [mod]: true }), false, `${mod}+${code} should not be blocked`);
+    }
+    page.step();
+    assert.deepEqual(page.messages, [], "a modified key did not start the round");
+    assert.equal(page.send("Space"), true);
+    page.step();
+    assert.deepEqual(page.messages, ["Flying"]);
+  });
+  test(`Canvas Bird (${name}) ignores a stored best that is not a whole number of points`, () => {
+    for (const [stored, shown] of [["12", 12], ["Infinity", 0], ["1e999", 0], ["-5", 0], ["abc", 0], ["", 0], [null, 0], ["3.7", 3]]) {
+      assert.equal(open(stored).best.textContent, shown, `stored ${stored}`);
+    }
+  });
 }

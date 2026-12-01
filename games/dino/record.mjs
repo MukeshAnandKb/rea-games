@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { mulberry32 } from "../../lib/rng.mjs";
 import { openOriginal, CLOCK0 } from "./driver.mjs";
 import { firstDiff } from "../../lib/compare.mjs";
+import { stageCases } from "../../lib/stage.mjs";
 import { loadCases as loadCaseFiles } from "../../lib/verify.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -254,26 +255,16 @@ export function buildSpecs() {
 }
 
 export async function record({ dir = here, specs = buildSpecs(), run = runCase } = {}) {
-  const outDir = path.join(dir, "cases");
-  fs.mkdirSync(outDir, { recursive: true });
-  const stageDir = fs.mkdtempSync(path.join(outDir, ".record-"));
-  let frames = 0;
-  try {
+  const frames = await stageCases(path.join(dir, "cases"), async (write) => {
+    let total = 0;
     for (const spec of specs) {
       const c = await run(spec);
       delete c._o;
-      fs.writeFileSync(path.join(stageDir, `${c.name}.json`), JSON.stringify(c));
-      frames += c.inputs.length;
+      write(`${c.name}.json`, JSON.stringify(c));
+      total += c.inputs.length;
     }
-    for (const f of fs.readdirSync(outDir)) {
-      if (f.endsWith(".json") || f.endsWith(".json.gz")) fs.rmSync(path.join(outDir, f));
-    }
-    for (const f of fs.readdirSync(stageDir)) {
-      fs.renameSync(path.join(stageDir, f), path.join(outDir, f));
-    }
-  } finally {
-    fs.rmSync(stageDir, { recursive: true, force: true });
-  }
+    return total;
+  });
   return { cases: specs.length, inputs: frames };
 }
 

@@ -4,10 +4,10 @@
 // (one object per step, the first being the state right after load). Inputs come from scripted players and bots
 // that look only at the previous step's state, the way a person looks at the screen, so they react to the game.
 // Every number in a trace comes from the original.
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mulberry32 } from "../../lib/rng.mjs";
+import { stageCases } from "../../lib/stage.mjs";
 import { openOriginal, T0 } from "./driver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -316,25 +316,25 @@ export function buildCases() {
   return cases;
 }
 
-export async function record({ only, log = () => {} } = {}) {
-  const outDir = path.join(here, "cases");
-  fs.mkdirSync(outDir, { recursive: true });
+export async function record({ only, log = () => {}, dir = here } = {}) {
   const cases = buildCases().filter((c) => !only || only.includes(c.name));
   let frames = 0, inputs = 0;
   const total = { closedBy: {} };
-  for (const c of cases) {
-    const { tape, inputs: inp, trace } = await runCase({ seed: c.seed, viewport: c.viewport, player: c.make() });
-    fs.writeFileSync(path.join(outDir, `${c.name}.json`), JSON.stringify({ game: "snake", name: c.name, seed: c.seed, clock0: T0, viewport: c.viewport, tape, inputs: inp, trace }));
-    const a = analyze(trace, inp);
-    for (const k of Object.keys(a)) {
-      if (a[k] !== null && typeof a[k] === "object") for (const [kk, v] of Object.entries(a[k])) total[k][kk] = (total[k][kk] ?? 0) + v;
-      else if (k === "maxLength") total[k] = Math.max(total[k] ?? 0, a[k]);
-      else if (k === "minSpeed") total[k] = a[k] === null ? total[k] ?? null : Math.min(total[k] ?? Infinity, a[k]);
-      else total[k] = (total[k] ?? 0) + a[k];
+  await stageCases(path.join(dir, "cases"), async (write) => {
+    for (const c of cases) {
+      const { tape, inputs: inp, trace } = await runCase({ seed: c.seed, viewport: c.viewport, player: c.make() });
+      write(`${c.name}.json`, JSON.stringify({ game: "snake", name: c.name, seed: c.seed, clock0: T0, viewport: c.viewport, tape, inputs: inp, trace }));
+      const a = analyze(trace, inp);
+      for (const k of Object.keys(a)) {
+        if (a[k] !== null && typeof a[k] === "object") for (const [kk, v] of Object.entries(a[k])) total[k][kk] = (total[k][kk] ?? 0) + v;
+        else if (k === "maxLength") total[k] = Math.max(total[k] ?? 0, a[k]);
+        else if (k === "minSpeed") total[k] = a[k] === null ? total[k] ?? null : Math.min(total[k] ?? Infinity, a[k]);
+        else total[k] = (total[k] ?? 0) + a[k];
+      }
+      frames += trace.length; inputs += inp.length;
+      log(`${c.name.padEnd(22)} steps ${String(inp.length).padStart(5)} randoms ${String(tape.length).padStart(6)} games ${a.games} meals ${a.meals} wall ${a.deathsWall} self ${a.deathsSelf} wins ${a.wins} max ${a.maxLength} minSpeed ${a.minSpeed} alerts ${a.alerts} ${JSON.stringify(a.closedBy)} pauses ${a.pauses} lost ${a.foodLost}`);
     }
-    frames += trace.length; inputs += inp.length;
-    log(`${c.name.padEnd(22)} steps ${String(inp.length).padStart(5)} randoms ${String(tape.length).padStart(6)} games ${a.games} meals ${a.meals} wall ${a.deathsWall} self ${a.deathsSelf} wins ${a.wins} max ${a.maxLength} minSpeed ${a.minSpeed} alerts ${a.alerts} ${JSON.stringify(a.closedBy)} pauses ${a.pauses} lost ${a.foodLost}`);
-  }
+  }, { partial: !!only });
   return { cases: cases.length, inputs, frames, coverage: total };
 }
 

@@ -5,10 +5,10 @@
 // only at the previous step's state, the way a person looks at the screen, so they react to the game. The
 // bots keep their OWN copy of the court's size: if it were wrong they would only play badly; every number in
 // a trace comes from the original.
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mulberry32 } from "../../lib/rng.mjs";
+import { stageCases } from "../../lib/stage.mjs";
 import { openOriginal, T0 } from "./driver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -176,23 +176,23 @@ export function buildCases() {
   return cases;
 }
 
-export async function record({ only, log = () => {} } = {}) {
-  const outDir = path.join(here, "cases");
-  fs.mkdirSync(outDir, { recursive: true });
+export async function record({ only, log = () => {}, dir = here } = {}) {
   const cases = buildCases().filter((c) => !only || only.includes(c.name));
   let frames = 0, inputs = 0;
   const total = { levels: {}, modes: {} };
-  for (const c of cases) {
-    const { tape, inputs: inp, trace } = await runCase({ seed: c.seed, player: c.make() });
-    fs.writeFileSync(path.join(outDir, `${c.name}.json`), JSON.stringify({ game: "paddles", name: c.name, seed: c.seed, clock0: T0, tape, inputs: inp, trace }));
-    const a = analyze(trace, inp);
-    for (const k of Object.keys(a)) {
-      if (typeof a[k] === "object") for (const [kk, v] of Object.entries(a[k])) total[k][kk] = (total[k][kk] ?? 0) + v;
-      else total[k] = k.startsWith("max") ? Math.max(total[k] ?? 0, a[k]) : (total[k] ?? 0) + a[k];
+  await stageCases(path.join(dir, "cases"), async (write) => {
+    for (const c of cases) {
+      const { tape, inputs: inp, trace } = await runCase({ seed: c.seed, player: c.make() });
+      write(`${c.name}.json`, JSON.stringify({ game: "paddles", name: c.name, seed: c.seed, clock0: T0, tape, inputs: inp, trace }));
+      const a = analyze(trace, inp);
+      for (const k of Object.keys(a)) {
+        if (typeof a[k] === "object") for (const [kk, v] of Object.entries(a[k])) total[k][kk] = (total[k][kk] ?? 0) + v;
+        else total[k] = k.startsWith("max") ? Math.max(total[k] ?? 0, a[k]) : (total[k] ?? 0) + a[k];
+      }
+      frames += trace.length; inputs += inp.length;
+      log(`${c.name.padEnd(22)} steps ${String(inp.length).padStart(5)} randoms ${String(tape.length).padStart(4)} games ${a.games} won ${a.gamesWon} abandoned ${a.abandoned}/${a.abandonDeclined} points ${a.points} hits ${a.paddleHits} spin ${a.spinHits}`);
     }
-    frames += trace.length; inputs += inp.length;
-    log(`${c.name.padEnd(22)} steps ${String(inp.length).padStart(5)} randoms ${String(tape.length).padStart(4)} games ${a.games} won ${a.gamesWon} abandoned ${a.abandoned}/${a.abandonDeclined} points ${a.points} hits ${a.paddleHits} spin ${a.spinHits}`);
-  }
+  }, { partial: !!only });
   return { cases: cases.length, inputs, frames, coverage: total };
 }
 

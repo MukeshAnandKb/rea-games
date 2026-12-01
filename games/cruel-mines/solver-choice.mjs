@@ -22,6 +22,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const ORIGINAL = path.join(here, "../../originals/cruel-mines");
 const arg = process.argv.indexOf("--samples");
 const SAMPLES = arg > 0 ? Number(process.argv[arg + 1]) : 6;
+if (!Number.isInteger(SAMPLES) || SAMPLES < 0) {
+  console.error("solver-choice: --samples needs a whole number, 0 or more");
+  process.exit(2);
+}
 
 function loadCases() {
   const dir = path.join(here, "cases");
