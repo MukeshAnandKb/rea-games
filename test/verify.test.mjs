@@ -120,6 +120,16 @@ test("a missing build command names the command and for cargo and dotnet says wh
   }
 });
 
+test("an unrunnable build command (EACCES) names the command and says it cannot be run", () => {
+  const root = makeRoot({ a: { dir: { build: [os.tmpdir()] } } });
+  try {
+    const [r] = verifyGames(root, ["a"], null, quiet);
+    assert.equal(r.error, `build of a/dir failed: ${os.tmpdir()} cannot be run (not an executable file)`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("an unknown port is reported for that game, not thrown", () => {
   const root = makeRoot({ a: { web: {} }, b: { web: {} } });
   try {
